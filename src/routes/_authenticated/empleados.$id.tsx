@@ -332,7 +332,7 @@ function PerfilEmpleado() {
         )}
         {(me?.can("actas_entrega") || me?.can("actas_devolucion")) && e.activo && (
           <Button size="sm" asChild>
-            <Link to="/actas/nueva">
+            <Link to="/actas/nueva" search={{ empleado: e.id }}>
               <FileSignature className="mr-1.5 h-3.5 w-3.5" />
               Nueva acta
             </Link>

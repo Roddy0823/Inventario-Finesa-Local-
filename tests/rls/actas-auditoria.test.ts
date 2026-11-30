@@ -117,6 +117,10 @@ describe("RLS y Triggers: Ciclo de Actas e Inmutabilidad de Auditoría", () => {
     const actaId = (aRes.rows[0] as { id: string }).id;
 
     // 2. Asociar ítem de acta
+    await db.query("update public.actas set tecnico_firma_path=$2 where id=$1", [
+      actaId,
+      `${actaId}/tecnico.png`,
+    ]);
     await db.query(
       `insert into public.acta_items (acta_id, equipo_id, direccion, estado_destino)
        values ($1::uuid, $2::uuid, 'entrega', 'disponible')`,

@@ -17,6 +17,7 @@ import {
 } from "@/lib/inactividad";
 import { PageHeader } from "@/components/Estado";
 import { SignaturePad } from "@/components/SignaturePad";
+import { prepararImagenFirma } from "@/lib/firma-imagen";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -42,6 +43,7 @@ import {
   Eye,
   EyeOff,
   AlertTriangle,
+  Upload,
 } from "lucide-react";
 
 const search = z.object({
@@ -528,12 +530,27 @@ function Firma() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["mi-firma"], queryFn: () => ver() });
   const [firma, setFirma] = useState<string | null>(null);
+  const [origenFirma, setOrigenFirma] = useState<"dibujar" | "imagen">("dibujar");
+  const [procesandoImagen, setProcesandoImagen] = useState(false);
   const [editar, setEditar] = useState(false);
   const [confirmAccion, setConfirmAccion] = useState<"guardar" | "borrar" | null>(null);
   const url = q.data?.url;
 
+  async function cargarImagen(file: File | undefined) {
+    if (!file) return;
+    setProcesandoImagen(true);
+    try {
+      setFirma(await prepararImagenFirma(file));
+    } catch (error) {
+      setFirma(null);
+      toast.error(errMsg(error));
+    } finally {
+      setProcesandoImagen(false);
+    }
+  }
+
   async function confirmarGuardar(credenciales: { usuarioAD: string; passwordAD: string }) {
-    if (!firma) return { error: "Debe trazar una firma válida antes de guardar." };
+    if (!firma) return { error: "Debe dibujar o cargar una firma válida antes de guardar." };
     const r = await guardarFn({ data: { firma, credenciales } });
     if ("error" in r && r.error) {
       return { error: r.error };
@@ -617,12 +634,64 @@ function Firma() {
           </>
         ) : (
           <>
-            <SignaturePad onChange={setFirma} />
+            <div className="flex gap-2" role="group" aria-label="Origen de la firma">
+              <Button
+                type="button"
+                size="sm"
+                variant={origenFirma === "dibujar" ? "default" : "outline"}
+                onClick={() => {
+                  setOrigenFirma("dibujar");
+                  setFirma(null);
+                }}
+              >
+                Dibujar firma
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={origenFirma === "imagen" ? "default" : "outline"}
+                onClick={() => {
+                  setOrigenFirma("imagen");
+                  setFirma(null);
+                }}
+              >
+                <Upload className="mr-1.5 h-3.5 w-3.5" /> Cargar imagen
+              </Button>
+            </div>
+            {origenFirma === "dibujar" ? (
+              <SignaturePad onChange={setFirma} />
+            ) : (
+              <div className="space-y-3">
+                <Input
+                  type="file"
+                  accept="image/png,image/jpeg,.png,.jpg,.jpeg"
+                  aria-label="Seleccionar imagen de firma PNG o JPG"
+                  onChange={(event) => {
+                    void cargarImagen(event.currentTarget.files?.[0]);
+                    event.currentTarget.value = "";
+                  }}
+                />
+                <p className="text-xs text-muted-foreground">
+                  PNG o JPG de hasta 8 MB. Se convierte a PNG y se valida antes de guardar.
+                </p>
+                {firma && (
+                  <div className="flex h-36 items-center justify-center rounded-xl border bg-white p-3">
+                    <img
+                      src={firma}
+                      alt="Vista previa de la firma cargada"
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-4">
               <span className="text-xs text-muted-foreground">
                 {firma
                   ? "Firma lista. Al guardar se le solicitarán las credenciales de su cuenta."
-                  : "Trace su firma digital en el recuadro superior."}
+                  : origenFirma === "dibujar"
+                    ? "Trace su firma digital en el recuadro superior."
+                    : "Seleccione una imagen de su firma."}
               </span>
               <div className="flex items-center gap-2">
                 {url && (
@@ -637,7 +706,11 @@ function Firma() {
                     Cancelar
                   </Button>
                 )}
-                <Button size="sm" disabled={!firma} onClick={() => setConfirmAccion("guardar")}>
+                <Button
+                  size="sm"
+                  disabled={!firma || procesandoImagen}
+                  onClick={() => setConfirmAccion("guardar")}
+                >
                   <Lock className="mr-1.5 h-3.5 w-3.5" />
                   Guardar firma
                 </Button>

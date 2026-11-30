@@ -38,6 +38,21 @@ function respuestaPerdida(current: () => string | null) {
 }
 
 describe("copia inmutable de la firma técnica", () => {
+  it("guarda en el acta una copia independiente de la firma del perfil", async () => {
+    admin.setOnQuery((q) =>
+      q.table === "profiles"
+        ? { data: { firma_path: "firmas-usuarios/actual.png" } }
+        : q.op === "update"
+          ? { data: { id: ACTA } }
+          : undefined,
+    );
+    await expect(call()).resolves.toEqual({ ok: true });
+    const destination = admin.storageCopy.mock.calls[0]![1];
+    expect(admin.storageCopy).toHaveBeenCalledWith("firmas-usuarios/actual.png", destination);
+    expect(destination).toMatch(new RegExp(`^${ACTA}/tecnico-.*\\.png$`));
+    expect(admin.find("actas", "update")[0]?.payload).toEqual({ tecnico_firma_path: destination });
+  });
+
   it("conserva la copia si el resultado del UPDATE aún es incierto", async () => {
     respuestaPerdida(() => null);
     await expect(call()).rejects.toThrow("Respuesta perdida");

@@ -4,7 +4,7 @@ import { hoyColombia } from "@/lib/fechas";
 import { FinalizarReparacion } from "@/components/FinalizarReparacion";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { adjuntarFirmaTecnico } from "@/lib/ajustes.functions";
+import { adjuntarFirmaTecnico, obtenerMiFirma } from "@/lib/ajustes.functions";
 import { urlArchivo } from "@/lib/firmas.functions";
 import { descargarPdfActa } from "@/lib/descargarPdf";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -1240,6 +1240,7 @@ function CambiarEstado({
   const qc = useQueryClient();
   const nav = useNavigate();
   const adjuntar = useServerFn(adjuntarFirmaTecnico);
+  const verFirma = useServerFn(obtenerMiFirma);
   const [conting, setConting] = useState(false);
   const [contEq, setContEq] = useState("");
   const [contHasta, setContHasta] = useState(hoyColombia(new Date(Date.now() + 7 * 864e5)));
@@ -1276,6 +1277,9 @@ function CambiarEstado({
     try {
       let actaId: string | null = null;
       if (usarC) {
+        const firmaActual = await verFirma();
+        if (!firmaActual.url)
+          throw new Error("Registre su firma en Configuración antes de crear el acta de préstamo.");
         const { data, error } = await supabase.rpc("crear_prestamo_contingencia", {
           p_equipo_reparacion: id,
           p_equipo_contingencia: contEq,
@@ -1315,14 +1319,19 @@ function CambiarEstado({
         qc.invalidateQueries({ queryKey: [k] }),
       );
       if (actaId) {
+        let firmaAdjunta = false;
         try {
-          await adjuntar({ data: { actaId } });
+          const resultado = await adjuntar({ data: { actaId } });
+          firmaAdjunta = resultado.ok;
         } catch {
-          toast.warning(
-            "Acta creada, pero no se pudo adjuntar la firma del técnico. Revise su firma registrada antes de continuar.",
-          );
+          // El préstamo y el acta ya existen; el detalle permite reintentar.
         }
-        toast.success("Reparación y acta de préstamo registradas. Proceda con la firma.");
+        if (firmaAdjunta)
+          toast.success("Reparación y acta de préstamo registradas con firma técnica.");
+        else
+          toast.warning(
+            "Acta de préstamo creada sin firma técnica. Reintente adjuntarla desde el detalle.",
+          );
         nav({ to: "/actas/$id", params: { id: actaId } });
       } else toast.success("Estado actualizado");
     } catch (error) {

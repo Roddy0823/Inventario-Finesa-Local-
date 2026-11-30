@@ -10,6 +10,7 @@ import { errMsg, fmtFecha } from "@/lib/constantes";
 import { crearEnlaceFirma, firmarPresencial, urlArchivo } from "@/lib/firmas.functions";
 import { detectarIpNavegador } from "@/lib/detectarIp";
 import { descargarPdfActa } from "@/lib/descargarPdf";
+import { adjuntarFirmaTecnico } from "@/lib/ajustes.functions";
 import { copiarTexto } from "@/lib/utils";
 import { PageHeader, EstadoActa } from "@/components/Estado";
 import { ActaResumen, type ActaVista } from "@/components/ActaResumen";
@@ -27,7 +28,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { Copy, Download, PenLine, FileText } from "lucide-react";
+import { Copy, Download, PenLine, FileText, RefreshCw } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/actas/$id")({
   head: () => ({
@@ -47,8 +48,10 @@ function DetalleActa() {
   const enlace = useServerFn(crearEnlaceFirma);
   const firmar = useServerFn(firmarPresencial);
   const url = useServerFn(urlArchivo);
+  const adjuntarFirma = useServerFn(adjuntarFirmaTecnico);
   const [firma, setFirma] = useState<string | null>(null);
   const [firmando, setFirmando] = useState(false);
+  const [adjuntandoFirma, setAdjuntandoFirma] = useState(false);
   const [modo, setModo] = useState(false);
   const [enlaceGenerado, setEnlaceGenerado] = useState<string | null>(null);
 
@@ -173,7 +176,24 @@ function DetalleActa() {
     await descargarPdfActa(url, id, `acta-${a?.numero ?? id.slice(0, 8)}.pdf`);
   }
 
-  const puedeFirmar = a.estado === "pendiente" && me?.can("firmas_capturar");
+  async function reintentarFirmaTecnico() {
+    setAdjuntandoFirma(true);
+    try {
+      const resultado = await adjuntarFirma({ data: { actaId: id } });
+      if (!resultado.ok) throw new Error("Registre su firma en Configuración antes de continuar.");
+      await qc.invalidateQueries({ queryKey: ["acta", id] });
+      toast.success("Firma del técnico asociada al acta.");
+    } catch (error) {
+      toast.error(errMsg(error));
+    } finally {
+      setAdjuntandoFirma(false);
+    }
+  }
+
+  const faltaFirmaTecnico = a.estado === "pendiente" && !a.tecnico_firma_path;
+  const puedeReintentar = faltaFirmaTecnico && me?.id === a.tecnico_id;
+  const puedeFirmar =
+    a.estado === "pendiente" && !!a.tecnico_firma_path && me?.can("firmas_capturar");
 
   return (
     <div className="max-w-3xl space-y-4">
@@ -203,6 +223,18 @@ function DetalleActa() {
           <Anular id={id} firmada={a.estado === "firmada"} />
         )}
       </PageHeader>
+
+      {faltaFirmaTecnico && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/35 bg-warning/10 p-4 text-sm">
+          <p>Falta asociar la firma del técnico. Esta acta no puede firmarse todavía.</p>
+          {puedeReintentar && (
+            <Button variant="outline" disabled={adjuntandoFirma} onClick={reintentarFirmaTecnico}>
+              <RefreshCw className="mr-1.5 h-4 w-4" />
+              {adjuntandoFirma ? "Adjuntando…" : "Reintentar asociación"}
+            </Button>
+          )}
+        </div>
+      )}
 
       {a.estado === "pendiente" && (
         <div className="flex items-start gap-3 rounded-xl border border-warning/35 bg-warning/10 p-3.5 text-xs text-muted-foreground">

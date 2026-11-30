@@ -340,7 +340,7 @@ describe("firmas.server", () => {
       sb.rpcs.find((r) => r.name === "confirmar_firma")?.args as Record<string, unknown>;
     beforeEach(() => {
       setRequestHeaders({ "cf-connecting-ip": "190.0.0.7", "user-agent": "Mozilla/5.0 Vitest" });
-      acta = actaBase();
+      acta = actaBase({ tecnico_firma_path: "tecnicos/t1.png" });
       confirmError = null;
       commitBeforeError = false;
       sb = crearSupabaseMock({
@@ -375,6 +375,10 @@ describe("firmas.server", () => {
           }
           return { data: null };
         },
+      });
+      sb.storageDownload.mockResolvedValue({
+        data: new Blob([crearPng(100, 40, 5) as BlobPart]),
+        error: null,
       });
     });
     const firmar = (over: Partial<Parameters<typeof ejecutarFirma>[1]> = {}) =>
@@ -452,6 +456,12 @@ describe("firmas.server", () => {
       });
       await firmar();
       expect(sb.storageDownload).toHaveBeenCalledWith("tecnicos/t1.png");
+    });
+    it("impide generar el PDF cuando el acta no tiene firma técnica", async () => {
+      acta.tecnico_firma_path = null;
+      await expect(firmar()).rejects.toThrow("no tiene la firma del técnico");
+      expect(sb.storageUpload).not.toHaveBeenCalled();
+      expect(confirmation()).toBeUndefined();
     });
     it("no confirma una firma cuya imagen no se pudo guardar", async () => {
       sb.storageUpload.mockResolvedValueOnce({

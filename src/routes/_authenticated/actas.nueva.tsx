@@ -4,7 +4,8 @@ import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { adjuntarFirmaTecnico, obtenerMiFirma } from "@/lib/ajustes.functions";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { useMe } from "@/lib/me";
 import { useCatalogos } from "@/lib/catalogos";
@@ -30,6 +31,7 @@ import {
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/actas/nueva")({
+  validateSearch: z.object({ empleado: z.string().uuid().optional() }),
   head: () => ({
     meta: [
       { title: "Nueva acta — Finesa" },
@@ -40,6 +42,7 @@ export const Route = createFileRoute("/_authenticated/actas/nueva")({
 });
 
 function NuevaActa() {
+  const { empleado: empleadoInicial } = Route.useSearch();
   const { data: me } = useMe();
   const cat = useCatalogos();
   const nav = useNavigate();
@@ -47,7 +50,7 @@ function NuevaActa() {
   const [tipo, setTipo] = useState<"entrega" | "devolucion" | "cambio">(
     me?.can("actas_entrega") ? "entrega" : "devolucion",
   );
-  const [empleadoId, setEmpleadoId] = useState("");
+  const [empleadoId, setEmpleadoId] = useState(empleadoInicial ?? "");
   const [buscaEmp, setBuscaEmp] = useState("");
   const [buscaEq, setBuscaEq] = useState("");
   const [fTipo, setFTipo] = useState("");
@@ -62,6 +65,13 @@ function NuevaActa() {
   const adjuntar = useServerFn(adjuntarFirmaTecnico);
   const verFirma = useServerFn(obtenerMiFirma);
   const miFirma = useQuery({ queryKey: ["mi-firma"], queryFn: () => verFirma() });
+
+  useEffect(() => {
+    if (empleadoInicial) {
+      setEmpleadoId(empleadoInicial);
+      setSel([]);
+    }
+  }, [empleadoInicial]);
 
   const emps = useQuery({
     queryKey: ["empleados"],
@@ -102,13 +112,15 @@ function NuevaActa() {
     [pendientesQ.data],
   );
 
-  const empleados = (emps.data ?? []).filter(
-    (e) =>
-      (tipo === "devolucion" || e.activo) &&
-      (!buscaEmp ||
-        e.nombre.toLowerCase().includes(buscaEmp.toLowerCase()) ||
-        e.identificacion.includes(buscaEmp)),
-  );
+  const empleados = (emps.data ?? [])
+    .filter(
+      (e) =>
+        (tipo === "devolucion" || e.activo) &&
+        (!buscaEmp ||
+          e.nombre.toLowerCase().includes(buscaEmp.toLowerCase()) ||
+          e.identificacion.includes(buscaEmp)),
+    )
+    .sort((a, b) => Number(b.id === empleadoId) - Number(a.id === empleadoId));
   const disponibles = useMemo(() => {
     const t = buscaEq.toLowerCase();
     return (eqs.data ?? [])
@@ -150,7 +162,12 @@ function NuevaActa() {
     return <p className="text-muted-foreground">No tiene permiso para crear actas.</p>;
 
   async function crear() {
-    if (!empleadoId) return toast.error("Seleccione un empleado");
+    if (miFirma.isPending || miFirma.isError)
+      return toast.error("No se pudo comprobar su firma. Recargue la página e intente de nuevo.");
+    if (!miFirma.data?.url)
+      return toast.error("Registre su firma en Configuración antes de crear el acta.");
+    if (!emps.data?.some((e) => e.id === empleadoId))
+      return toast.error("Seleccione un empleado válido");
     if (!sel.length) return toast.error("Seleccione al menos un equipo");
     if (
       tipo === "cambio" &&
@@ -179,15 +196,20 @@ function NuevaActa() {
       });
       if (error) throw error;
       if (!actaId) throw new Error("No se recibió el identificador del acta");
+      let firmaAdjunta = false;
       try {
-        await adjuntar({ data: { actaId } });
+        const resultado = await adjuntar({ data: { actaId } });
+        firmaAdjunta = resultado.ok;
       } catch {
-        toast.warning(
-          "Acta creada, pero no se pudo adjuntar la firma del técnico. Revise su firma registrada antes de continuar.",
-        );
+        // El acta ya existe: el detalle permite reintentar sin duplicarla.
       }
       ["actas", "panel", "equipos"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
-      toast.success("Acta creada. Proceda con la firma.");
+      if (firmaAdjunta)
+        toast.success("Acta creada con la firma del técnico. Proceda con la firma.");
+      else
+        toast.warning(
+          "Acta creada sin firma técnica. Reintente adjuntarla desde el detalle antes de continuar.",
+        );
       nav({ to: "/actas/$id", params: { id: actaId } });
     } catch (e) {
       toast.error(errMsg(e));
@@ -208,7 +230,7 @@ function NuevaActa() {
 
       {miFirma.data && !miFirma.data.url && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-warning/35 bg-warning/10 px-4 py-3 text-xs sm:text-sm">
-          <span>No tiene una firma registrada; el acta se emitirá sin firma del técnico.</span>
+          <span>Debe registrar su firma antes de crear un acta.</span>
           <Link
             to="/ajustes"
             search={{ tab: "firma" }}
@@ -657,7 +679,10 @@ function NuevaActa() {
             {empSel ? `Colaborador: ${empSel.nombre}` : "Seleccione un colaborador"} · {sel.length}{" "}
             equipo(s)
           </span>
-          <Button onClick={crear} disabled={loading || !empleadoId || !sel.length}>
+          <Button
+            onClick={crear}
+            disabled={loading || miFirma.isPending || !miFirma.data?.url || !empSel || !sel.length}
+          >
             {loading
               ? "Generando acta…"
               : `Crear acta y pasar a firma (${sel.length} equipo${sel.length === 1 ? "" : "s"})`}

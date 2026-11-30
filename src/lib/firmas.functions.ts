@@ -49,11 +49,13 @@ export const crearEnlaceFirma = createServerFn({ method: "POST" })
     if (!ok) throw new Error("No tiene permiso para generar enlaces de firma.");
     const { data: acta } = await context.supabase
       .from("actas")
-      .select("id, estado")
+      .select("id, estado, tecnico_firma_path")
       .eq("id", data.actaId)
       .maybeSingle();
     if (!acta || acta.estado !== "pendiente")
       throw new Error("El acta no está pendiente de firma.");
+    if (!acta.tecnico_firma_path)
+      throw new Error("Adjunte la firma del técnico antes de generar el enlace.");
     const { signatureOrigin } = await import("./signature-origin.server");
     const origin = signatureOrigin();
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");

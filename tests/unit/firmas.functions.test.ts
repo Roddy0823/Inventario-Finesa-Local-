@@ -102,7 +102,9 @@ describe("vigencia de enlaces de firma", () => {
   it("genera enlaces distintos de 15 minutos e invalida el anterior", async () => {
     const sb = crearSupabaseMock({
       onRpc: () => ({ data: true }),
-      onQuery: () => ({ data: { id: ACTA, estado: "pendiente" } }),
+      onQuery: () => ({
+        data: { id: ACTA, estado: "pendiente", tecnico_firma_path: "tecnicos/t1.png" },
+      }),
     });
     const context = { userId: ACTA, supabase: sb.client };
     const first = await call(crearEnlaceFirma, { actaId: ACTA }, context);
@@ -116,7 +118,9 @@ describe("vigencia de enlaces de firma", () => {
     admin.setOnQuery(() => ({ error: { message: "fallo" } }));
     const sb = crearSupabaseMock({
       onRpc: () => ({ data: true }),
-      onQuery: () => ({ data: { id: ACTA, estado: "pendiente" } }),
+      onQuery: () => ({
+        data: { id: ACTA, estado: "pendiente", tecnico_firma_path: "tecnicos/t1.png" },
+      }),
     });
     await expect(
       call(crearEnlaceFirma, { actaId: ACTA }, { userId: ACTA, supabase: sb.client }),
@@ -128,11 +132,23 @@ describe("vigencia de enlaces de firma", () => {
     vi.stubEnv("PUBLIC_SIGNATURE_ORIGIN", "http://localhost:8080");
     const sb = crearSupabaseMock({
       onRpc: () => ({ data: true }),
-      onQuery: () => ({ data: { id: ACTA, estado: "pendiente" } }),
+      onQuery: () => ({
+        data: { id: ACTA, estado: "pendiente", tecnico_firma_path: "tecnicos/t1.png" },
+      }),
     });
     await expect(
       call(crearEnlaceFirma, { actaId: ACTA }, { userId: ACTA, supabase: sb.client }),
     ).rejects.toThrow("no localhost");
+    expect(admin.find("tokens_firma")).toHaveLength(0);
+  });
+  it("no genera enlace para un acta sin firma del técnico", async () => {
+    const sb = crearSupabaseMock({
+      onRpc: () => ({ data: true }),
+      onQuery: () => ({ data: { id: ACTA, estado: "pendiente", tecnico_firma_path: null } }),
+    });
+    await expect(
+      call(crearEnlaceFirma, { actaId: ACTA }, { userId: ACTA, supabase: sb.client }),
+    ).rejects.toThrow(/firma del técnico/);
     expect(admin.find("tokens_firma")).toHaveLength(0);
   });
 });

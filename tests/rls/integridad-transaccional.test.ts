@@ -20,13 +20,16 @@ describe("Integridad transaccional y fronteras de autorización", () => {
   let equipo: string;
   const scalarId = async (sql: string, params: unknown[] = []) =>
     (await db.query<{ id: string }>(sql, params)).rows[0]!.id;
-  const crearActa = async () =>
-    withUser(db, AUX, () =>
+  const crearActa = async () => {
+    const id = await withUser(db, AUX, () =>
       scalarId("select public.crear_acta($1,'entrega',$2::jsonb) as id", [
         empleado,
         JSON.stringify([{ equipo_id: equipo }]),
       ]),
     );
+    await db.query("update actas set tecnico_firma_path=$2 where id=$1", [id, `${id}/tecnico.png`]);
+    return id;
+  };
   const reservar = async (acta: string, token: string | null = null) =>
     withServiceRole(
       db,
@@ -86,6 +89,50 @@ describe("Integridad transaccional y fronteras de autorización", () => {
   });
   afterEach(async () => {
     await db?.close();
+  });
+
+  it("exige firma registrada al crear y copia asociada antes de reservar la firma final", async () => {
+    await db.query("update profiles set firma_path=null where id=$1", [AUX]);
+    await withUser(db, AUX, () =>
+      expect(
+        db.query("select crear_acta($1,'entrega',$2::jsonb)", [
+          empleado,
+          JSON.stringify([{ equipo_id: equipo }]),
+        ]),
+      ).rejects.toThrow(/Registre su firma digital/),
+    );
+    await db.query("update profiles set firma_path='firmas-usuarios/aux.png' where id=$1", [AUX]);
+    const acta = await crearActa();
+    await db.query("update actas set tecnico_firma_path=null where id=$1", [acta]);
+    await expect(reservar(acta)).rejects.toThrow(/firma del técnico/);
+  });
+
+  it("no inicia un préstamo de contingencia si falta la firma del técnico", async () => {
+    const contingencia = await scalarId(
+      "insert into equipos(tipo_id,serie,owner_id) values($1,'EQ-CONT',$2) returning id",
+      [tipo, ADMIN],
+    );
+    await db.exec("set app.estado_ok = '1'");
+    await db.query("update equipos set estado='asignado',empleado_id=$1 where id=$2", [
+      empleado,
+      equipo,
+    ]);
+    await db.exec("set app.estado_ok = ''");
+    await db.query("update profiles set firma_path=null where id=$1", [AUX]);
+    await withUser(db, AUX, () =>
+      expect(
+        db.query("select crear_prestamo_contingencia($1,$2,'Reparación',current_date+7,null)", [
+          equipo,
+          contingencia,
+        ]),
+      ).rejects.toThrow(/Registre su firma digital/),
+    );
+    expect(
+      (await db.query("select estado from equipos where id=$1", [equipo])).rows[0],
+    ).toMatchObject({
+      estado: "asignado",
+    });
+    expect((await db.query("select id from actas")).rows).toHaveLength(0);
   });
 
   it("protege el vínculo de identidad y los contadores PIN, manteniendo edición de ficha", async () => {

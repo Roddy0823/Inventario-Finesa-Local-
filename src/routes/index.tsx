@@ -125,7 +125,7 @@ function Login() {
         </div>
 
         <h2 className="mb-4 text-center text-sm font-semibold text-foreground">
-          Cuenta corporativa AD
+          Acceso al sistema
         </h2>
         {adActivo && transporteSeguro ? (
           <form onSubmit={submitAD} className="space-y-4">
@@ -148,9 +148,6 @@ function Login() {
                 onChange={(e) => setUsuarioAD(e.target.value)}
                 disabled={loading}
               />
-              <p className="text-[11px] text-muted-foreground">
-                Use su usuario sin el dominio ni @correo.
-              </p>
             </div>
             <div className="space-y-1.5">
               <label htmlFor="ad-password" className="text-xs font-medium text-muted-foreground">

@@ -492,17 +492,15 @@ export async function ejecutarFirma(
     const dto = actaDTO(completa);
     const ip = await resolverIpFirma({ ipCliente: opts.ipCliente });
     const ua = (getRequestHeader("user-agent") ?? "").slice(0, 400);
-    let tecnicoPng: Uint8Array | null = null;
     const technicalPath = completa.acta.tecnico_firma_path;
-    if (technicalPath) {
-      const { data: blob, error } = await storage.download(technicalPath);
-      if (error || !blob) throw new Error("No se pudo cargar la firma del técnico.");
-      tecnicoPng = new Uint8Array(await blob.arrayBuffer());
-      const check = validarPngBase64(
-        `data:image/png;base64,${Buffer.from(tecnicoPng).toString("base64")}`,
-      );
-      if (!check.ok) throw new Error("La firma del técnico no es una imagen válida.");
-    }
+    if (!technicalPath) throw new Error("El acta no tiene la firma del técnico.");
+    const { data: blob, error } = await storage.download(technicalPath);
+    if (error || !blob) throw new Error("No se pudo cargar la firma del técnico.");
+    const tecnicoPng = new Uint8Array(await blob.arrayBuffer());
+    const check = validarPngBase64(
+      `data:image/png;base64,${Buffer.from(tecnicoPng).toString("base64")}`,
+    );
+    if (!check.ok) throw new Error("La firma del técnico no es una imagen válida.");
     const pdfBytes = await generarPdf(
       dto,
       pngCheck.bytes,

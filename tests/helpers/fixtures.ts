@@ -38,6 +38,13 @@ export async function asignarRol(
      values ($1::uuid, $2::public.app_role, $3::uuid)`,
     [userId, role, ownerId ?? (role === "admin" ? userId : null)],
   );
+  // Las pruebas de actas usan una imagen técnica simulada; no necesitan Storage.
+  if (role === "admin" || role === "auxiliar") {
+    await db.query("update public.profiles set firma_path=$2 where id=$1::uuid", [
+      userId,
+      `firmas-usuarios/${userId}.png`,
+    ]);
+  }
 }
 
 /**
