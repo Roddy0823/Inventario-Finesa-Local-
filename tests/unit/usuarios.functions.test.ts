@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   anon: null as unknown as { client: Record<string, unknown> },
   portalActivo: true,
   createClientArgs: [] as unknown[][],
+  lookupAD: vi.fn(),
 }));
 
 vi.mock("@/integrations/supabase/client.server", () => ({
@@ -17,6 +18,7 @@ vi.mock("@/integrations/supabase/client.server", () => ({
 vi.mock("@/lib/configuracion.server", () => ({
   leerPortalEmpleadosActivo: async () => h.portalActivo,
 }));
+vi.mock("@/lib/ad-directory.server", () => ({ obtenerIdentidadAD: h.lookupAD }));
 vi.mock("@supabase/supabase-js", () => ({
   createClient: (...args: unknown[]) => {
     h.createClientArgs.push(args);
@@ -68,6 +70,12 @@ beforeEach(() => {
   h.anon = anon as unknown as typeof h.anon;
   h.portalActivo = true;
   h.createClientArgs = [];
+  h.lookupAD.mockReset().mockResolvedValue({
+    usuarioAD: "luis.soporte",
+    nombre: "Luis Soporte",
+    email: "luis@finesa.com.co",
+    activo: true,
+  });
   setRequestHeaders({
     "x-forwarded-for": `10.1.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`,
   });
@@ -94,6 +102,7 @@ describe("usuarios.functions", () => {
   it("todas las funciones protegidas exigen el middleware de autenticación", () => {
     const protegidas = [
       usuarios.crearAuxiliar,
+      usuarios.consultarAuxiliarAD,
       usuarios.actualizarDatosAuxiliar,
       usuarios.actualizarPermisos,
       usuarios.obtenerPermisosExtraUsuarios,
@@ -118,11 +127,24 @@ describe("usuarios.functions", () => {
   // ---------------------------------------------------------------------------
   describe("crearAuxiliar", () => {
     const datos = {
-      nombre: "Luis Soporte",
-      email: "Luis@Finesa.com.co",
       usuarioAD: " Luis.Soporte ",
       permisos: ["equipos_editar", "catalogos_editar"],
     };
+
+    it("consulta el nombre y correo de AD solo para administradores", async () => {
+      await expect(
+        call(usuarios.consultarAuxiliarAD, { usuarioAD: "Luis.Soporte" }, adminCtx().context),
+      ).resolves.toMatchObject({
+        usuarioAD: "luis.soporte",
+        nombre: "Luis Soporte",
+        email: "luis@finesa.com.co",
+      });
+      expect(h.lookupAD).toHaveBeenCalledWith("luis.soporte");
+      await expect(
+        call(usuarios.consultarAuxiliarAD, { usuarioAD: "Luis.Soporte" }, contexto(AUX).context),
+      ).resolves.toEqual({ error: "Solo el Administrador puede realizar esta acción." });
+      expect(h.lookupAD).toHaveBeenCalledTimes(1);
+    });
 
     it("rechaza a usuarios que no son Administrador", async () => {
       const { context } = contexto(AUX, { ownerId: ADMIN, permisos: ["empleados_editar"] });
@@ -178,6 +200,7 @@ describe("usuarios.functions", () => {
       const r = await call(usuarios.crearAuxiliar, datos, adminCtx().context);
       const nuevoId = "11111111-1111-4111-8111-111111111111";
       expect(r).toEqual({ id: nuevoId });
+      expect(h.lookupAD).toHaveBeenCalledWith("luis.soporte");
 
       expect(admin.client.auth.admin.createUser).toHaveBeenCalledWith({
         email: "luis@finesa.com.co",
@@ -208,6 +231,23 @@ describe("usuarios.functions", () => {
       expect(admin.auditorias()).toEqual([
         expect.objectContaining({ user_id: ADMIN, accion: "CREAR_AUXILIAR", registro_id: nuevoId }),
       ]);
+    });
+
+    it("ignora nombre y correo enviados por clientes anteriores", async () => {
+      await call(
+        usuarios.crearAuxiliar,
+        {
+          ...datos,
+          nombre: "Nombre Falso",
+          email: "falso@ejemplo.com",
+        },
+        adminCtx().context,
+      );
+      expect(admin.client.auth.admin.createUser).toHaveBeenCalledWith({
+        email: "luis@finesa.com.co",
+        email_confirm: true,
+        user_metadata: { nombre: "Luis Soporte" },
+      });
     });
 
     it("incluye permisos extra en la misma operación transaccional", async () => {

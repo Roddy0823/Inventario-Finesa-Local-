@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useMe } from "@/lib/me";
 import { PERMISOS, errMsg, fmtFecha, type Permiso } from "@/lib/constantes";
@@ -10,6 +10,7 @@ import {
   cambiarEstadoUsuario,
   cambiarPasswordAuxiliar,
   crearAuxiliar,
+  consultarAuxiliarAD,
   eliminarAuxiliar,
   obtenerPermisosExtraUsuarios,
 } from "@/lib/usuarios.functions";
@@ -1177,16 +1178,46 @@ function EditarPermisos({ u }: { u: Fila }) {
 function NuevoAuxiliar() {
   const qc = useQueryClient();
   const fn = useServerFn(crearAuxiliar);
+  const consultarFn = useServerFn(consultarAuxiliarAD);
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ nombre: "", email: "", usuarioAD: "" });
+  const [usuarioAD, setUsuarioAD] = useState("");
+  const [identidad, setIdentidad] = useState<{
+    usuarioAD: string;
+    nombre: string;
+    email: string;
+  } | null>(null);
   const [sel, setSel] = useState<Permiso[]>(PLANTILLAS_PERMISOS[0]!.permisos);
   const [loading, setLoading] = useState(false);
+  const [buscando, setBuscando] = useState(false);
+  const consultaActual = useRef(0);
+
+  async function consultar() {
+    const usuario = usuarioAD.trim().toLowerCase();
+    if (!usuario) return;
+    const idConsulta = ++consultaActual.current;
+    setIdentidad(null);
+    setBuscando(true);
+    try {
+      const r = await consultarFn({ data: { usuarioAD: usuario } });
+      if (consultaActual.current !== idConsulta) return;
+      if ("error" in r && r.error) {
+        toast.error(r.error);
+        return;
+      }
+      if ("usuarioAD" in r && r.usuarioAD) setIdentidad(r);
+    } catch (error) {
+      if (consultaActual.current === idConsulta) toast.error(errMsg(error));
+    } finally {
+      if (consultaActual.current === idConsulta) setBuscando(false);
+    }
+  }
 
   async function crear(e: React.FormEvent) {
     e.preventDefault();
+    if (!identidad || identidad.usuarioAD !== usuarioAD.trim().toLowerCase()) return;
     setLoading(true);
     try {
-      const r = await fn({ data: { ...f, permisos: sel } });
+      const r = await fn({ data: { usuarioAD: identidad.usuarioAD, permisos: sel } });
       if ("error" in r && r.error) {
         toast.error(r.error);
         return;
@@ -1195,7 +1226,8 @@ function NuevoAuxiliar() {
         "Auxiliar autorizado. Puede ingresar con su usuario y contraseña corporativos.",
       );
       setOpen(false);
-      setF({ nombre: "", email: "", usuarioAD: "" });
+      setUsuarioAD("");
+      setIdentidad(null);
       qc.invalidateQueries({ queryKey: ["usuarios"] });
     } catch (e) {
       toast.error(errMsg(e));
@@ -1221,49 +1253,54 @@ function NuevoAuxiliar() {
           </p>
         </DialogHeader>
         <form onSubmit={crear} className="space-y-4">
-          <div className="grid gap-3.5 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label className="text-xs">Nombre completo *</Label>
-              <Input
-                required
-                placeholder="Ej. Carlos Mendoza"
-                value={f.nombre}
-                onChange={(e) => setF({ ...f, nombre: e.target.value })}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs">Correo corporativo *</Label>
-              <Input
-                type="email"
-                required
-                placeholder="carlos.mendoza@finesa.com.co"
-                value={f.email}
-                onChange={(e) => setF({ ...f, email: e.target.value })}
-              />
-            </div>
-          </div>
-
           <div className="space-y-2 rounded-xl border border-border/80 bg-muted/15 p-3.5">
             <Label htmlFor="nuevo-usuario-ad" className="text-xs font-semibold">
               Usuario corporativo AD *
             </Label>
-            <Input
-              id="nuevo-usuario-ad"
-              required
-              maxLength={64}
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              placeholder="Ej. cmendoza"
-              value={f.usuarioAD}
-              onChange={(e) => setF({ ...f, usuarioAD: e.target.value })}
-            />
+            <div className="flex gap-2">
+              <Input
+                id="nuevo-usuario-ad"
+                required
+                maxLength={64}
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                placeholder="Ej. cmendoza"
+                value={usuarioAD}
+                onChange={(e) => {
+                  consultaActual.current++;
+                  setUsuarioAD(e.target.value);
+                  setIdentidad(null);
+                  setBuscando(false);
+                }}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!usuarioAD.trim() || buscando}
+                onClick={consultar}
+              >
+                {buscando ? "Consultando…" : "Consultar AD"}
+              </Button>
+            </div>
             <p className="text-xs text-muted-foreground">
-              Escriba el usuario de red, sin dominio ni correo. AD validará su identidad al iniciar
-              sesión. El auxiliar usará su contraseña corporativa; aquí no se crea ni se solicita
-              una contraseña.
+              Escriba el usuario de red, sin dominio ni correo. El nombre y el correo se consultan
+              directamente en AD; aquí no se solicita ninguna contraseña.
             </p>
           </div>
+
+          {identidad && (
+            <div className="grid gap-3.5 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label className="text-xs">Nombre completo en AD</Label>
+                <Input value={identidad.nombre} readOnly aria-readonly="true" />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">Correo corporativo en AD</Label>
+                <Input value={identidad.email} readOnly aria-readonly="true" />
+              </div>
+            </div>
+          )}
 
           <div>
             <Label className="mb-2 block text-xs font-semibold">Permisos de acceso</Label>
@@ -1274,7 +1311,7 @@ function NuevoAuxiliar() {
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>
               Cancelar
             </Button>
-            <Button type="submit" disabled={loading}>
+            <Button type="submit" disabled={loading || buscando || !identidad}>
               {loading ? "Creando cuenta…" : "Crear auxiliar"}
             </Button>
           </DialogFooter>

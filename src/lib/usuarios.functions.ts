@@ -3,6 +3,8 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { clientIp, registrarAuditoria, rpcServidor } from "./firmas.server";
 import { checkRateLimit, validarPoliticaPassword } from "./security.server";
+import { usuarioADSchema } from "./ad-client.server";
+import { obtenerIdentidadAD } from "./ad-directory.server";
 
 const PERMISOS_DB = [
   "equipos_editar",
@@ -45,30 +47,33 @@ async function esAdmin(ctx: Ctx) {
 }
 const NO_ADMIN = { error: "Solo el Administrador puede realizar esta acción." };
 
+export const consultarAuxiliarAD = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ usuarioAD: usuarioADSchema }).parse(d))
+  .handler(async ({ data, context }) => {
+    if (!(await esAdmin(context))) return NO_ADMIN;
+    if (!checkRateLimit(`consulta-ad:${context.userId}:${clientIp()}`, 20, 5 * 60_000).allowed)
+      return { error: "Demasiadas consultas al directorio. Intente en unos minutos." };
+    try {
+      const { usuarioAD, nombre, email } = await obtenerIdentidadAD(data.usuarioAD);
+      return { usuarioAD, nombre, email };
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : "No se pudo consultar AD." };
+    }
+  });
+
 export const crearAuxiliar = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d) =>
     z
       .object({
-        nombre: z.string().trim().min(2).max(120),
-        email: z.string().trim().email().max(200),
-        usuarioAD: z
-          .string()
-          .trim()
-          .min(1)
-          .max(64)
-          .regex(/^[a-zA-Z0-9._-]+$/)
-          .transform((v) => v.toLowerCase()),
+        usuarioAD: usuarioADSchema,
         permisos: permisosSchema,
       })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
     if (!(await esAdmin(context))) return NO_ADMIN;
-    if (data.email.toLowerCase().endsWith("@empleados.finesa.local"))
-      return {
-        error: "El dominio empleados.finesa.local está reservado para accesos de empleados.",
-      };
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const vinculo = await supabaseAdmin
       .from("ad_identidades")
@@ -78,10 +83,11 @@ export const crearAuxiliar = createServerFn({ method: "POST" })
     verificarOperacion(vinculo);
     if (vinculo.data)
       return { error: "Ese usuario corporativo ya tiene acceso registrado en el inventario." };
+    const identidad = await obtenerIdentidadAD(data.usuarioAD);
     const { data: u, error } = await supabaseAdmin.auth.admin.createUser({
-      email: data.email.toLowerCase(),
+      email: identidad.email,
       email_confirm: true,
-      user_metadata: { nombre: data.nombre },
+      user_metadata: { nombre: identidad.nombre },
     });
     if (error || !u.user)
       return {
@@ -94,8 +100,8 @@ export const crearAuxiliar = createServerFn({ method: "POST" })
       verificarOperacion(
         await supabaseAdmin.from("profiles").upsert({
           id,
-          email: data.email.toLowerCase(),
-          nombre: data.nombre,
+          email: identidad.email,
+          nombre: identidad.nombre,
           activo: true,
           acceso_ad_obligatorio: true,
         }),
@@ -123,7 +129,7 @@ export const crearAuxiliar = createServerFn({ method: "POST" })
         "usuarios",
         "CREAR_AUXILIAR",
         id,
-        `Auxiliar AD ${data.usuarioAD} (${data.email}) creado con permisos: ${data.permisos.join(", ") || "ninguno"}`,
+        `Auxiliar AD ${data.usuarioAD} (${identidad.email}) creado con permisos: ${data.permisos.join(", ") || "ninguno"}`,
       );
     } catch (failure) {
       const rollback = await supabaseAdmin.auth.admin.deleteUser(id);
