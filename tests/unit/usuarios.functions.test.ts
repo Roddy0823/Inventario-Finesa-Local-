@@ -240,35 +240,15 @@ describe("usuarios.functions", () => {
 
   // ---------------------------------------------------------------------------
   describe("actualizarDatosAuxiliar", () => {
-    it("solo edita auxiliares del propio ecosistema", async () => {
-      rolesObjetivo([{ role: "auxiliar", owner_id: OTRO_ADMIN }]);
+    it("rechaza cambios de nombre de auxiliares desde clientes anteriores", async () => {
       const r = await call(
         usuarios.actualizarDatosAuxiliar,
         { userId: AUX, nombre: "Nuevo" },
         adminCtx().context,
       );
-      expect(r).toEqual({ error: "Solo se pueden editar auxiliares de su ecosistema." });
+      expect(r).toEqual({ error: "El nombre completo no se puede modificar por trazabilidad." });
       expect(admin.find("profiles", "update")).toHaveLength(0);
-    });
-
-    it("actualiza perfil, metadatos y audita el cambio", async () => {
-      admin.setOnQuery((q) => {
-        if (q.table === "user_roles") return { data: { id: "rol-1" } };
-        if (q.table === "profiles" && q.op === "select") return { data: { nombre: "Viejo" } };
-        return undefined;
-      });
-      await expect(
-        call(
-          usuarios.actualizarDatosAuxiliar,
-          { userId: AUX, nombre: "Nuevo" },
-          adminCtx().context,
-        ),
-      ).resolves.toEqual({ ok: true });
-      expect(admin.find("profiles", "update")[0]!.payload).toEqual({ nombre: "Nuevo" });
-      expect(admin.client.auth.admin.updateUserById).toHaveBeenCalledWith(AUX, {
-        user_metadata: { nombre: "Nuevo" },
-      });
-      expect(admin.auditorias()[0]!.detalle).toBe("Nombre de auxiliar actualizado: Viejo → Nuevo");
+      expect(admin.client.auth.admin.updateUserById).not.toHaveBeenCalled();
     });
   });
 

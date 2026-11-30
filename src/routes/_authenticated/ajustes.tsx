@@ -8,12 +8,7 @@ import { useMe } from "@/lib/me";
 import { useTheme, type Theme } from "@/lib/theme";
 import { errMsg, fmtFecha } from "@/lib/constantes";
 import { copiarTexto, cn } from "@/lib/utils";
-import {
-  actualizarNombre,
-  borrarMiFirma,
-  guardarMiFirma,
-  obtenerMiFirma,
-} from "@/lib/ajustes.functions";
+import { borrarMiFirma, guardarMiFirma, obtenerMiFirma } from "@/lib/ajustes.functions";
 import {
   IDLE_CONFIG_EVENT,
   IDLE_STORAGE_KEY,
@@ -147,45 +142,19 @@ function Ajustes() {
 
       {actual === "perfil" && (
         <div className="space-y-6">
-          <Perfil nombre={me.nombre} email={me.email} rol={rol} puedeEditar={me.isStaff} />
+          <Perfil nombre={me.nombre} email={me.email} rol={rol} />
           <AparienciaCard />
         </div>
       )}
       {actual === "seguridad" && <SeguridadPanel userId={me.id} isStaff={me.isStaff} />}
-      {actual === "firma" && me.isStaff && <Firma email={me.email} />}
+      {actual === "firma" && me.isStaff && <Firma />}
     </div>
   );
-}
-
-function validarNombreCliente(
-  raw: string,
-  actual: string,
-): { valido: boolean; limpio: string; error: string | null } {
-  const limpio = raw.trim().replace(/\s+/g, " ");
-  if (limpio === actual.trim()) {
-    return { valido: false, limpio, error: null };
-  }
-  if (limpio.length < 3) {
-    return { valido: false, limpio, error: "El nombre debe tener al menos 3 caracteres." };
-  }
-  if (limpio.length > 120) {
-    return { valido: false, limpio, error: "El nombre no puede superar los 120 caracteres." };
-  }
-  if (!/^[\p{L}\s.'-]+$/u.test(limpio)) {
-    return {
-      valido: false,
-      limpio,
-      error:
-        "Solo se permiten letras, espacios, puntos o guiones (sin números ni símbolos especiales).",
-    };
-  }
-  return { valido: true, limpio, error: null };
 }
 
 function DialogConfirmarCredenciales({
   open,
   onClose,
-  emailCuenta,
   titulo,
   descripcion,
   resumen,
@@ -195,56 +164,55 @@ function DialogConfirmarCredenciales({
 }: {
   open: boolean;
   onClose: () => void;
-  emailCuenta: string;
   titulo: string;
   descripcion: string;
   resumen?: React.ReactNode;
   destructivo?: boolean;
   textoConfirmar?: string;
   onConfirmar: (credenciales: {
-    email: string;
-    passwordActual: string;
+    usuarioAD: string;
+    passwordAD: string;
   }) => Promise<{ error?: string } | void>;
 }) {
-  const [email, setEmail] = useState(emailCuenta);
-  const [passwordActual, setPasswordActual] = useState("");
+  const [usuarioAD, setUsuarioAD] = useState("");
+  const [passwordAD, setPasswordAD] = useState("");
   const [mostrarPwd, setMostrarPwd] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
-      setEmail(emailCuenta);
-      setPasswordActual("");
+      setUsuarioAD("");
+      setPasswordAD("");
       setMostrarPwd(false);
       setErrorMsg(null);
     }
-  }, [open, emailCuenta]);
+  }, [open]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setErrorMsg(null);
-    const correoLimpio = email.trim().toLowerCase();
-    if (!correoLimpio || correoLimpio !== emailCuenta.trim().toLowerCase()) {
-      setErrorMsg("El correo electrónico ingresado no coincide con el de su sesión activa.");
+    const usuario = usuarioAD.trim().toLowerCase();
+    if (!usuario) {
+      setErrorMsg("Ingrese su usuario corporativo de AD.");
       return;
     }
-    if (!passwordActual) {
-      setErrorMsg("Ingrese su contraseña actual para verificar su identidad.");
+    if (!passwordAD) {
+      setErrorMsg("Ingrese su contraseña corporativa para verificar su identidad.");
       return;
     }
     setLoading(true);
     try {
-      const res = await onConfirmar({ email: correoLimpio, passwordActual });
+      const res = await onConfirmar({ usuarioAD: usuario, passwordAD });
       if (res && "error" in res && res.error) {
         setErrorMsg(res.error);
-        setPasswordActual("");
+        setPasswordAD("");
         return;
       }
       onClose();
     } catch (err) {
       setErrorMsg(errMsg(err));
-      setPasswordActual("");
+      setPasswordAD("");
     } finally {
       setLoading(false);
     }
@@ -280,26 +248,26 @@ function DialogConfirmarCredenciales({
           )}
 
           <div className="space-y-1.5">
-            <Label className="text-xs">Correo electrónico de su cuenta</Label>
+            <Label className="text-xs">Usuario corporativo de AD</Label>
             <div className="relative">
-              <Mail className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <User className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
-                type="email"
+                type="text"
                 required
                 autoComplete="username"
-                value={email}
+                value={usuarioAD}
                 onChange={(e) => {
-                  setEmail(e.target.value);
+                  setUsuarioAD(e.target.value);
                   if (errorMsg) setErrorMsg(null);
                 }}
                 className="pl-8 font-mono text-xs"
-                placeholder={emailCuenta}
+                placeholder="Ej.: usuario de red"
               />
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <Label className="text-xs">Contraseña actual</Label>
+            <Label className="text-xs">Contraseña corporativa de AD</Label>
             <div className="relative">
               <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
@@ -307,12 +275,12 @@ function DialogConfirmarCredenciales({
                 required
                 autoFocus
                 autoComplete="current-password"
-                value={passwordActual}
+                value={passwordAD}
                 onChange={(e) => {
-                  setPasswordActual(e.target.value);
+                  setPasswordAD(e.target.value);
                   if (errorMsg) setErrorMsg(null);
                 }}
-                placeholder="Ingrese su contraseña para confirmar"
+                placeholder="Contraseña de su cuenta corporativa"
                 className="pl-8 pr-9"
               />
               <button
@@ -334,8 +302,8 @@ function DialogConfirmarCredenciales({
           )}
 
           <div className="rounded-lg border border-border/60 bg-muted/15 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
-            Por seguridad, cualquier modificación a su perfil, firma digital o credenciales verifica
-            su identidad en el servidor y queda registrada en la bitácora de auditoría.
+            La firma se confirma con su propia cuenta AD vinculada a esta sesión. La verificación se
+            hace en el servidor y el cambio queda en la bitácora de auditoría.
           </div>
 
           <div className="flex items-center justify-end gap-2 border-t border-border/60 pt-3">
@@ -346,7 +314,7 @@ function DialogConfirmarCredenciales({
               type="submit"
               size="sm"
               variant={destructivo ? "destructive" : "default"}
-              disabled={loading || !passwordActual || !email.trim()}
+              disabled={loading || !passwordAD || !usuarioAD.trim()}
             >
               {loading ? "Verificando…" : textoConfirmar}
             </Button>
@@ -357,52 +325,13 @@ function DialogConfirmarCredenciales({
   );
 }
 
-function Perfil({
-  nombre,
-  email,
-  rol,
-  puedeEditar,
-}: {
-  nombre: string;
-  email: string;
-  rol: string;
-  puedeEditar: boolean;
-}) {
-  const qc = useQueryClient();
-  const fn = useServerFn(actualizarNombre);
-  const [n, setN] = useState(nombre);
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  useEffect(() => setN(nombre), [nombre]);
-
-  const validacion = validarNombreCliente(n, nombre);
-  const modificado = n.trim() !== nombre.trim();
-
-  function solicitarGuardar(e: React.FormEvent) {
-    e.preventDefault();
-    if (!modificado) return;
-    if (!validacion.valido) {
-      toast.error(validacion.error ?? "Verifique el nombre ingresado.");
-      return;
-    }
-    setConfirmOpen(true);
-  }
-
-  async function confirmarGuardar(credenciales: { email: string; passwordActual: string }) {
-    const r = await fn({ data: { nombre: validacion.limpio, credenciales } });
-    if ("error" in r && r.error) {
-      return { error: r.error };
-    }
-    toast.success("Nombre de perfil verificado y actualizado");
-    qc.invalidateQueries({ queryKey: ["me"] });
-    qc.invalidateQueries({ queryKey: ["mi-seguridad-auditoria"] });
-  }
-
+function Perfil({ nombre, email, rol }: { nombre: string; email: string; rol: string }) {
   return (
     <section className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-2xs">
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border/70 bg-muted/20 px-6 py-4">
         <div className="flex items-center gap-3.5">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-primary/25 bg-primary/12 font-mono text-sm font-bold text-primary shadow-2xs">
-            {iniciales(n || nombre || "U")}
+            {iniciales(nombre || "U")}
           </div>
           <div>
             <div className="flex items-center gap-2">
@@ -416,35 +345,15 @@ function Perfil({
             </p>
           </div>
         </div>
-        {puedeEditar && (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-background/60 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
-            <ShieldCheck className="h-3.5 w-3.5 text-primary" />
-            Protegido con confirmación de credenciales
-          </span>
-        )}
       </div>
-
-      <form onSubmit={solicitarGuardar} className="grid gap-5 p-6 sm:grid-cols-2">
+      <div className="grid gap-5 p-6 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label className="text-xs text-muted-foreground">Nombre completo</Label>
-          <Input
-            required
-            minLength={3}
-            maxLength={120}
-            disabled={!puedeEditar}
-            value={n}
-            onChange={(e) => setN(e.target.value)}
-            placeholder="Su nombre y apellido"
-          />
-          {modificado && validacion.error ? (
-            <p className="text-[11px] font-medium text-destructive">{validacion.error}</p>
-          ) : (
-            <p className="text-[11px] text-muted-foreground">
-              Aparecerá como responsable técnico al emitir actas de entrega o devolución.
-            </p>
-          )}
+          <Input value={nombre} readOnly aria-readonly="true" />
+          <p className="text-[11px] text-muted-foreground">
+            El nombre queda fijo para preservar la trazabilidad de los movimientos.
+          </p>
         </div>
-
         <div className="space-y-1.5">
           <Label className="text-xs text-muted-foreground">Correo electrónico de acceso</Label>
           <div className="relative">
@@ -467,56 +376,10 @@ function Perfil({
             Identificador único vinculado a su cuenta.
           </p>
         </div>
-
-        {puedeEditar && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-4 sm:col-span-2">
-            <span className="text-xs text-muted-foreground">
-              {modificado
-                ? validacion.valido
-                  ? "Cambio validado. Se solicitarán sus credenciales al guardar."
-                  : "Corrija el formato del nombre antes de continuar."
-                : "Su perfil está actualizado."}
-            </span>
-            <div className="flex items-center gap-2">
-              {modificado && (
-                <Button type="button" variant="ghost" size="sm" onClick={() => setN(nombre)}>
-                  Restablecer
-                </Button>
-              )}
-              <Button type="submit" size="sm" disabled={!validacion.valido}>
-                <Lock className="mr-1.5 h-3.5 w-3.5" />
-                Guardar cambios
-              </Button>
-            </div>
-          </div>
-        )}
-      </form>
-
-      <DialogConfirmarCredenciales
-        open={confirmOpen}
-        onClose={() => setConfirmOpen(false)}
-        emailCuenta={email}
-        titulo="Confirmar modificación de perfil"
-        descripcion="Ingrese sus credenciales para autorizar el cambio de su nombre en el sistema."
-        resumen={
-          <div className="space-y-1">
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span>Nombre actual:</span>
-              <span className="font-medium text-foreground">{nombre}</span>
-            </div>
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span>Nuevo nombre:</span>
-              <span className="font-semibold text-primary">{validacion.limpio}</span>
-            </div>
-          </div>
-        }
-        textoConfirmar="Verificar y actualizar nombre"
-        onConfirmar={confirmarGuardar}
-      />
+      </div>
     </section>
   );
 }
-
 function AparienciaCard() {
   const { theme, resolvedTheme, setTheme } = useTheme();
 
@@ -658,7 +521,7 @@ function AparienciaCard() {
   );
 }
 
-function Firma({ email }: { email: string }) {
+function Firma() {
   const ver = useServerFn(obtenerMiFirma);
   const guardarFn = useServerFn(guardarMiFirma);
   const borrarFn = useServerFn(borrarMiFirma);
@@ -669,7 +532,7 @@ function Firma({ email }: { email: string }) {
   const [confirmAccion, setConfirmAccion] = useState<"guardar" | "borrar" | null>(null);
   const url = q.data?.url;
 
-  async function confirmarGuardar(credenciales: { email: string; passwordActual: string }) {
+  async function confirmarGuardar(credenciales: { usuarioAD: string; passwordAD: string }) {
     if (!firma) return { error: "Debe trazar una firma válida antes de guardar." };
     const r = await guardarFn({ data: { firma, credenciales } });
     if ("error" in r && r.error) {
@@ -684,7 +547,7 @@ function Firma({ email }: { email: string }) {
     qc.invalidateQueries({ queryKey: ["mi-seguridad-auditoria"] });
   }
 
-  async function confirmarBorrar(credenciales: { email: string; passwordActual: string }) {
+  async function confirmarBorrar(credenciales: { usuarioAD: string; passwordAD: string }) {
     const r = await borrarFn({ data: { credenciales } });
     if ("error" in r && r.error) {
       return { error: r.error };
@@ -788,7 +651,6 @@ function Firma({ email }: { email: string }) {
       <DialogConfirmarCredenciales
         open={confirmAccion === "guardar"}
         onClose={() => setConfirmAccion(null)}
-        emailCuenta={email}
         titulo={
           url ? "Confirmar reemplazo de firma digital" : "Confirmar registro de firma digital"
         }
@@ -813,7 +675,6 @@ function Firma({ email }: { email: string }) {
       <DialogConfirmarCredenciales
         open={confirmAccion === "borrar"}
         onClose={() => setConfirmAccion(null)}
-        emailCuenta={email}
         titulo="Confirmar eliminación de firma digital"
         descripcion="Ingrese sus credenciales para autorizar la eliminación de su firma registrada."
         destructivo

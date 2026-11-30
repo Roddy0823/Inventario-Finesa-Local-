@@ -1,8 +1,11 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { getRequest } from "@tanstack/react-start/server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { clientIp, registrarAuditoria } from "./firmas.server";
 import { checkRateLimit, validarPngBase64, validarPoliticaPassword } from "./security.server";
+import { accesoADDisponible, autenticarAD, usuarioADSchema } from "./ad-client.server";
+import { transporteADSeguro } from "./ad-transport.server";
 
 type Ctx = {
   supabase: import("@supabase/supabase-js").SupabaseClient<
@@ -21,6 +24,70 @@ const credencialesSchema = z.object({
   email: z.string().trim().email().max(200).optional(),
   passwordActual: z.string().min(1, "Debe ingresar su contraseña actual.").max(128),
 });
+
+const credencialesADSchema = z.object({
+  usuarioAD: usuarioADSchema,
+  passwordAD: z.string().min(1, "Debe ingresar su contraseña corporativa.").max(256),
+});
+
+async function verificarCredencialesAD(
+  userId: string,
+  credenciales: z.infer<typeof credencialesADSchema>,
+  accionDetalle: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!transporteADSeguro(getRequest()))
+    return {
+      ok: false,
+      error: "Para confirmar con AD use HTTPS o localhost desde el equipo servidor.",
+    };
+  if (!accesoADDisponible())
+    return {
+      ok: false,
+      error: "El acceso corporativo aún no está disponible. Comuníquese con TI.",
+    };
+  const rl = checkRateLimit(`reauth-ad:${userId}:${clientIp()}`, 5, 15 * 60_000);
+  if (!rl.allowed)
+    return {
+      ok: false,
+      error: "Demasiados intentos. Espere 15 minutos antes de volver a intentar.",
+    };
+
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data: binding, error } = await supabaseAdmin
+    .from("ad_identidades")
+    .select("usuario_ad")
+    .eq("user_id", userId)
+    .eq("activo", true)
+    .maybeSingle();
+  const rechazo =
+    "No fue posible verificar su cuenta corporativa. Revise el usuario y la contraseña.";
+  if (error || !binding || binding.usuario_ad !== credenciales.usuarioAD)
+    return { ok: false, error: rechazo };
+
+  try {
+    await autenticarAD(credenciales.usuarioAD, credenciales.passwordAD);
+  } catch {
+    await registrarAuditoria(
+      supabaseAdmin,
+      userId,
+      "sesion",
+      "REAUTH_FALLIDA",
+      userId,
+      `Verificación AD fallida al confirmar: ${accionDetalle}`,
+    );
+    return { ok: false, error: rechazo };
+  }
+  // El vínculo puede revocarse mientras el directorio procesa la verificación.
+  const { data: vigente, error: vigenteError } = await supabaseAdmin
+    .from("ad_identidades")
+    .select("usuario_ad")
+    .eq("user_id", userId)
+    .eq("activo", true)
+    .maybeSingle();
+  if (vigenteError || vigente?.usuario_ad !== credenciales.usuarioAD)
+    return { ok: false, error: rechazo };
+  return { ok: true };
+}
 
 function isNewSupabaseApiKey(value: string): boolean {
   return value.startsWith("sb_publishable_") || value.startsWith("sb_secret_");
@@ -122,78 +189,10 @@ async function verificarCredencialesUsuario(
   return { ok: true, email: emailReal };
 }
 
-function validarNombrePerfil(
-  raw: string,
-): { ok: true; nombre: string } | { ok: false; error: string } {
-  const limpio = raw.trim().replace(/\s+/g, " ");
-  if (limpio.length < 3) {
-    return { ok: false, error: "El nombre debe tener al menos 3 caracteres." };
-  }
-  if (limpio.length > 120) {
-    return { ok: false, error: "El nombre no puede superar los 120 caracteres." };
-  }
-  if (!/^[\p{L}\s.'-]+$/u.test(limpio)) {
-    return {
-      ok: false,
-      error: "El nombre solo puede contener letras, espacios, puntos o guiones.",
-    };
-  }
-  return { ok: true, nombre: limpio };
-}
-
+/** Conserva un rechazo explícito para clientes anteriores a esta versión. */
 export const actualizarNombre = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) =>
-    z
-      .object({
-        nombre: z.string().trim().min(2).max(120),
-        credenciales: credencialesSchema,
-      })
-      .parse(d),
-  )
-  .handler(async ({ data, context }) => {
-    if (!(await esStaff(context))) return NO_STAFF;
-    const valNombre = validarNombrePerfil(data.nombre);
-    if (!valNombre.ok) return { error: valNombre.error };
-
-    const verif = await verificarCredencialesUsuario(
-      context.userId,
-      data.credenciales,
-      "Cambiar nombre de perfil",
-    );
-    if (!verif.ok) return { error: verif.error };
-
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: prev } = await supabaseAdmin
-      .from("profiles")
-      .select("nombre")
-      .eq("id", context.userId)
-      .maybeSingle();
-    if ((prev?.nombre ?? "").trim() === valNombre.nombre) {
-      return { error: "El nuevo nombre es idéntico al nombre actual." };
-    }
-
-    const { error } = await supabaseAdmin
-      .from("profiles")
-      .update({ nombre: valNombre.nombre })
-      .eq("id", context.userId);
-    if (error) return { error: error.message };
-
-    const authUpdate = await supabaseAdmin.auth.admin.updateUserById(context.userId, {
-      user_metadata: { nombre: valNombre.nombre },
-    });
-    if (authUpdate.error) throw new Error(authUpdate.error.message);
-
-    await registrarAuditoria(
-      supabaseAdmin,
-      context.userId,
-      "profiles",
-      "CAMBIAR_NOMBRE",
-      context.userId,
-      `Nombre actualizado (con verificación de credenciales): ${prev?.nombre ?? ""} → ${valNombre.nombre}`,
-    );
-    return { ok: true };
-  });
+  .handler(async () => ({ error: "El nombre completo no se puede modificar por trazabilidad." }));
 
 export const obtenerMiFirma = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -220,7 +219,7 @@ export const guardarMiFirma = createServerFn({ method: "POST" })
     z
       .object({
         firma: z.string().max(3_000_000),
-        credenciales: credencialesSchema,
+        credenciales: credencialesADSchema,
       })
       .parse(d),
   )
@@ -229,7 +228,7 @@ export const guardarMiFirma = createServerFn({ method: "POST" })
     const pngCheck = validarPngBase64(data.firma);
     if (!pngCheck.ok) return { error: pngCheck.error };
 
-    const verif = await verificarCredencialesUsuario(
+    const verif = await verificarCredencialesAD(
       context.userId,
       data.credenciales,
       "Registrar o actualizar firma digital",
@@ -259,7 +258,7 @@ export const guardarMiFirma = createServerFn({ method: "POST" })
       "profiles",
       "REGISTRAR_FIRMA",
       context.userId,
-      "Firma digital del usuario registrada/actualizada (con verificación de credenciales)",
+      "Firma digital del usuario registrada/actualizada (con verificación de AD)",
     );
     return { ok: true };
   });
@@ -269,13 +268,13 @@ export const borrarMiFirma = createServerFn({ method: "POST" })
   .inputValidator((d) =>
     z
       .object({
-        credenciales: credencialesSchema,
+        credenciales: credencialesADSchema,
       })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
     if (!(await esStaff(context))) return NO_STAFF;
-    const verif = await verificarCredencialesUsuario(
+    const verif = await verificarCredencialesAD(
       context.userId,
       data.credenciales,
       "Eliminar firma digital",
@@ -297,7 +296,7 @@ export const borrarMiFirma = createServerFn({ method: "POST" })
       "profiles",
       "BORRAR_FIRMA",
       context.userId,
-      "Firma digital del usuario eliminada (con verificación de credenciales)",
+      "Firma digital del usuario eliminada (con verificación de AD)",
     );
     return { ok: true };
   });

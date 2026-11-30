@@ -6,7 +6,6 @@ import { supabase } from "@/integrations/supabase/client";
 import { useMe } from "@/lib/me";
 import { PERMISOS, errMsg, fmtFecha, type Permiso } from "@/lib/constantes";
 import {
-  actualizarDatosAuxiliar,
   actualizarPermisos,
   cambiarEstadoUsuario,
   cambiarPasswordAuxiliar,
@@ -52,7 +51,6 @@ import {
   Lock,
   Mail,
   PenTool,
-  Pencil,
   Plus,
   RotateCcw,
   Search,
@@ -1425,12 +1423,6 @@ function FichaUsuarioSheet({
   esYo: boolean;
   onClose: () => void;
 }) {
-  const qc = useQueryClient();
-  const editarNombreFn = useServerFn(actualizarDatosAuxiliar);
-  const [nombre, setNombre] = useState("");
-  const [editandoNombre, setEditandoNombre] = useState(false);
-  const [guardandoNombre, setGuardandoNombre] = useState(false);
-
   const esAdmin = !!u?.roles.includes("admin");
 
   const actividad = useQuery({
@@ -1447,32 +1439,11 @@ function FichaUsuarioSheet({
     },
   });
 
-  async function guardarNombre(e: React.FormEvent) {
-    e.preventDefault();
-    if (!u || !nombre.trim()) return;
-    setGuardandoNombre(true);
-    try {
-      const r = await editarNombreFn({ data: { userId: u.id, nombre: nombre.trim() } });
-      if ("error" in r && r.error) {
-        toast.error(r.error);
-        return;
-      }
-      toast.success("Nombre actualizado");
-      setEditandoNombre(false);
-      qc.invalidateQueries({ queryKey: ["usuarios"] });
-    } catch (err) {
-      toast.error(errMsg(err));
-    } finally {
-      setGuardandoNombre(false);
-    }
-  }
-
   return (
     <Sheet
       open={!!u}
       onOpenChange={(o) => {
         if (!o) {
-          setEditandoNombre(false);
           onClose();
         }
       }}
@@ -1498,19 +1469,6 @@ function FichaUsuarioSheet({
                       <SheetTitle className="text-base font-semibold tracking-tight">
                         {u.nombre || "Sin nombre"}
                       </SheetTitle>
-                      {!esAdmin && !esYo && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setNombre(u.nombre);
-                            setEditandoNombre((v) => !v);
-                          }}
-                          className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-                          title="Editar nombre"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
-                      )}
                     </div>
                     <p className="font-mono text-xs text-muted-foreground">{u.email}</p>
                   </div>
@@ -1519,26 +1477,6 @@ function FichaUsuarioSheet({
             </SheetHeader>
 
             <div className="mt-5 space-y-6 text-sm">
-              {editandoNombre && !esAdmin && (
-                <form
-                  onSubmit={guardarNombre}
-                  className="flex items-end gap-2 rounded-xl border border-primary/30 bg-primary/5 p-3.5"
-                >
-                  <div className="flex-1 space-y-1">
-                    <Label className="text-xs">Nuevo nombre completo</Label>
-                    <Input
-                      required
-                      minLength={2}
-                      value={nombre}
-                      onChange={(e) => setNombre(e.target.value)}
-                    />
-                  </div>
-                  <Button type="submit" size="sm" disabled={guardandoNombre}>
-                    {guardandoNombre ? "Guardando…" : "Guardar"}
-                  </Button>
-                </form>
-              )}
-
               {/* Resumen de estado */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 <div className="rounded-xl border border-border/70 bg-muted/15 p-3">

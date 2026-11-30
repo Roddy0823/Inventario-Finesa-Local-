@@ -136,52 +136,10 @@ export const crearAuxiliar = createServerFn({ method: "POST" })
     return { id };
   });
 
+/** Conserva un rechazo explícito para clientes anteriores a esta versión. */
 export const actualizarDatosAuxiliar = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) =>
-    z
-      .object({
-        userId: z.string().uuid(),
-        nombre: z.string().trim().min(2).max(120),
-      })
-      .parse(d),
-  )
-  .handler(async ({ data, context }) => {
-    if (!(await esAdmin(context))) return NO_ADMIN;
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: esAux } = await supabaseAdmin
-      .from("user_roles")
-      .select("id")
-      .eq("user_id", data.userId)
-      .eq("role", "auxiliar")
-      .eq("owner_id", context.userId)
-      .maybeSingle();
-    if (!esAux) return { error: "Solo se pueden editar auxiliares de su ecosistema." };
-    const { data: prev } = await supabaseAdmin
-      .from("profiles")
-      .select("nombre")
-      .eq("id", data.userId)
-      .maybeSingle();
-    const { error } = await supabaseAdmin
-      .from("profiles")
-      .update({ nombre: data.nombre })
-      .eq("id", data.userId);
-    if (error) return { error: error.message };
-    verificarOperacion(
-      await supabaseAdmin.auth.admin.updateUserById(data.userId, {
-        user_metadata: { nombre: data.nombre },
-      }),
-    );
-    await registrarAuditoria(
-      supabaseAdmin,
-      context.userId,
-      "usuarios",
-      "EDITAR_AUXILIAR",
-      data.userId,
-      `Nombre de auxiliar actualizado: ${prev?.nombre ?? ""} → ${data.nombre}`,
-    );
-    return { ok: true };
-  });
+  .handler(async () => ({ error: "El nombre completo no se puede modificar por trazabilidad." }));
 
 export const actualizarPermisos = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
