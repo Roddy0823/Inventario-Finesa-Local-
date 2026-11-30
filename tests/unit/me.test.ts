@@ -2,13 +2,19 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { crearSupabaseMock } from "../helpers/supabase-mock";
 
-const auth = vi.hoisted(() => ({ getUser: vi.fn(), getSession: vi.fn() }));
-const state = vi.hoisted(() => ({ from: vi.fn() }));
-vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth, from: state.from } }));
+const auth = vi.hoisted(() => ({ getUser: vi.fn(), getSession: vi.fn(), signOut: vi.fn() }));
+const state = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
+vi.mock("@/integrations/supabase/client", () => ({
+  supabase: { auth, from: state.from, rpc: state.rpc },
+}));
 import { loadVerifiedMe, meQuery } from "@/lib/me";
 
 const load = () =>
   new QueryClient({ defaultOptions: { queries: { retry: false } } }).fetchQuery(meQuery);
+
+beforeEach(() => {
+  state.rpc.mockResolvedValue({ data: true, error: null });
+});
 
 describe("identidad validada en Supabase", () => {
   beforeEach(() => {
@@ -35,6 +41,13 @@ describe("identidad validada en Supabase", () => {
   it("propaga fallos de red sin recuperar permisos de una sesión antigua", async () => {
     auth.getUser.mockRejectedValue(new Error("network unavailable"));
     await expect(load()).rejects.toThrow("network unavailable");
+    expect(state.from).not.toHaveBeenCalled();
+  });
+  it("cierra la sesión local de un administrador que necesita AD antes de leer sus datos", async () => {
+    auth.getUser.mockResolvedValue({ data: { user: { id: "admin" } }, error: null });
+    state.rpc.mockResolvedValue({ data: false, error: null });
+    expect(await load()).toBeNull();
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: "local" });
     expect(state.from).not.toHaveBeenCalled();
   });
   it("carga los permisos del usuario validado e ignora user_metadata", async () => {
@@ -65,6 +78,7 @@ describe("navegación con identidad validada y caché breve", () => {
   let qc: QueryClient;
   beforeEach(() => {
     vi.resetAllMocks();
+    state.rpc.mockResolvedValue({ data: true, error: null });
     qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const db = crearSupabaseMock({
       onQuery: (q) => ({

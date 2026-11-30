@@ -73,6 +73,8 @@ Las versiones y restricciones exactas están en [package.json](../package.json) 
 
 ## Autenticación y consultas
 
+Desde el 27 de noviembre de 2026, el ingreso corporativo opcional pasa por `ad.functions.ts`, `ad-session.server.ts` y `ad-client.server.ts`: navegador → servidor Finesa → microservicio AD `/userinfo` → sesión de la cuenta existente en Supabase. El servidor consulta primero `ad_identidades`, valida las credenciales cifradas con el contrato Java, consume un token `magiclink` internamente y registra `LOGIN`. Solo devuelve los tokens de sesión; las claves de cifrado y los privilegios administrativos permanecen en el servidor. La [guía de operación](instalacion-y-operacion.md#9-acceso-con-active-directory) describe su activación y sus límites.
+
 El navegador conserva la sesión mediante el cliente Supabase. `loadVerifiedMe()` utiliza la sesión local para detectar cambios de cuenta y `getUser()` para verificar identidad, seguido de perfil, roles y permisos. La caché de `me` dura 30 segundos. La autorización efectiva permanece en RLS y en las funciones de servidor.
 
 Las funciones protegidas reciben el Bearer mediante el middleware correspondiente. Los módulos con acceso administrativo no deben importarse en el cliente. La configuración de Vite/TanStack incluye protección de importaciones; la clave `SUPABASE_SERVICE_ROLE_KEY` nunca forma parte de la configuración pública `VITE_`.

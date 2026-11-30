@@ -11,7 +11,6 @@ import { copiarTexto, cn } from "@/lib/utils";
 import {
   actualizarNombre,
   borrarMiFirma,
-  cambiarMiPassword,
   guardarMiFirma,
   obtenerMiFirma,
 } from "@/lib/ajustes.functions";
@@ -22,8 +21,6 @@ import {
   registrarActividadGlobal,
 } from "@/lib/inactividad";
 import { PageHeader } from "@/components/Estado";
-import { Certificaciones } from "@/components/Certificaciones";
-import { ConfigPortalEmpleados } from "@/components/ConfigPortalEmpleados";
 import { SignaturePad } from "@/components/SignaturePad";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -33,7 +30,6 @@ import { toast } from "sonner";
 import {
   User,
   PenTool,
-  Users,
   ShieldCheck,
   Sun,
   Moon,
@@ -48,7 +44,6 @@ import {
   KeyRound,
   Clock,
   Activity,
-  LogOut,
   Eye,
   EyeOff,
   AlertTriangle,
@@ -93,22 +88,11 @@ function Ajustes() {
       { id: "perfil", label: "Perfil y apariencia", icon: User },
       { id: "seguridad", label: "Seguridad y sesión", icon: Lock },
       ...(me.isStaff ? [{ id: "firma" as const, label: "Firma digital", icon: PenTool }] : []),
-      ...(me.isAdmin
-        ? [
-            { id: "portal" as const, label: "Portal de empleados", icon: Users, badge: "Admin" },
-            {
-              id: "certificacion" as const,
-              label: "Certificación anual",
-              icon: ShieldCheck,
-              badge: "Admin",
-            },
-          ]
-        : []),
     ];
 
+  // Reservadas para una próxima versión: tampoco montar sus formularios desde enlaces antiguos.
   const actual =
-    ((tab === "certificacion" || tab === "portal") && !me.isAdmin) ||
-    (tab === "firma" && !me.isStaff)
+    tab === "certificacion" || tab === "portal" || (tab === "firma" && !me.isStaff)
       ? "perfil"
       : tab;
 
@@ -167,12 +151,8 @@ function Ajustes() {
           <AparienciaCard />
         </div>
       )}
-      {actual === "seguridad" && (
-        <SeguridadPanel userId={me.id} email={me.email} isStaff={me.isStaff} rol={rol} />
-      )}
+      {actual === "seguridad" && <SeguridadPanel userId={me.id} isStaff={me.isStaff} />}
       {actual === "firma" && me.isStaff && <Firma email={me.email} />}
-      {actual === "portal" && me.isAdmin && <ConfigPortalEmpleados />}
-      {actual === "certificacion" && me.isAdmin && <Certificaciones admin ownerId={me.id} />}
     </div>
   );
 }
@@ -850,45 +830,8 @@ function Firma({ email }: { email: string }) {
   );
 }
 
-function evaluarFortalezaPassword(p: string) {
-  const checks = [
-    { label: "Mínimo 8 caracteres", ok: p.length >= 8 },
-    { label: "Letras mayúsculas y minúsculas", ok: /[a-z]/.test(p) && /[A-Z]/.test(p) },
-    { label: "Al menos un número", ok: /\d/.test(p) },
-    { label: "Símbolo o carácter especial", ok: /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(p) },
-  ];
-  const score = checks.filter((c) => c.ok).length;
-  const nivel =
-    p.length === 0
-      ? { texto: "Sin definir", cls: "text-muted-foreground", bar: "bg-muted" }
-      : score <= 1
-        ? { texto: "Débil", cls: "text-destructive", bar: "bg-destructive" }
-        : score === 2
-          ? { texto: "Aceptable", cls: "text-warning-foreground", bar: "bg-warning" }
-          : score === 3
-            ? { texto: "Fuerte", cls: "text-primary", bar: "bg-primary" }
-            : { texto: "Muy fuerte", cls: "text-success", bar: "bg-success" };
-  return { checks, score, nivel };
-}
-
-function SeguridadPanel({
-  userId,
-  email,
-  isStaff,
-  rol,
-}: {
-  userId: string;
-  email: string;
-  isStaff: boolean;
-  rol: string;
-}) {
-  const cambiarPwdFn = useServerFn(cambiarMiPassword);
+function SeguridadPanel({ userId, isStaff }: { userId: string; isStaff: boolean }) {
   const [idleMin, setIdleMin] = useState<number>(() => leerMinutosInactividad());
-  const [p1, setP1] = useState("");
-  const [p2, setP2] = useState("");
-  const [mostrarPwd, setMostrarPwd] = useState(false);
-  const [confirmPwdOpen, setConfirmPwdOpen] = useState(false);
-  const [cerrandoOtras, setCerrandoOtras] = useState(false);
 
   const eventosSeguridad = useQuery({
     queryKey: ["mi-seguridad-auditoria", userId],
@@ -929,58 +872,6 @@ function SeguridadPanel({
     );
   }
 
-  function solicitarGuardarPassword(e: React.FormEvent) {
-    e.preventDefault();
-    if (p1 !== p2) {
-      toast.error("Las contraseñas no coinciden.");
-      return;
-    }
-    if (
-      p1.length < 8 ||
-      !/[a-zA-Z]/.test(p1) ||
-      !/[0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(p1)
-    ) {
-      toast.error(
-        "La nueva contraseña debe tener al menos 8 caracteres, incluyendo letras y números o símbolos.",
-      );
-      return;
-    }
-    setConfirmPwdOpen(true);
-  }
-
-  async function confirmarGuardarPassword(credenciales: { email: string; passwordActual: string }) {
-    if (p1 === credenciales.passwordActual) {
-      return { error: "La nueva contraseña debe ser diferente a su contraseña actual." };
-    }
-    const r = await cambiarPwdFn({ data: { password: p1, credenciales } });
-    if ("error" in r && r.error) {
-      return { error: r.error };
-    }
-    toast.success("Identidad verificada y contraseña actualizada.");
-    setP1("");
-    setP2("");
-    void eventosSeguridad.refetch();
-  }
-
-  async function cerrarOtrasSesiones() {
-    setCerrandoOtras(true);
-    try {
-      const { error } = await supabase.auth.signOut({ scope: "others" });
-      if (error) throw error;
-      await supabase.rpc("log_evento", {
-        p_accion: "REVOCAR_SESIONES",
-        p_detalle: "Cierre de sesiones activas en otros dispositivos",
-      });
-      toast.success("Se cerraron todas las sesiones abiertas en otros dispositivos.");
-      void eventosSeguridad.refetch();
-    } catch (err) {
-      toast.error(errMsg(err));
-    } finally {
-      setCerrandoOtras(false);
-    }
-  }
-
-  const evalPwd = evaluarFortalezaPassword(p1);
   const opcionesIdle = [
     { min: 2, label: "2 minutos", desc: "Prueba rápida de bloqueo (aviso a los 60 segundos)." },
     { min: 5, label: "5 minutos", desc: "Seguridad estricta para puestos compartidos." },
@@ -992,77 +883,6 @@ function SeguridadPanel({
 
   return (
     <div className="space-y-6">
-      {/* Resumen de blindaje activo */}
-      <section className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-2xs">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 bg-muted/20 px-6 py-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-success" />
-              <h2 className="text-sm font-semibold text-foreground">
-                Estado de seguridad de la sesión
-              </h2>
-              <span className="rounded-full border border-success/30 bg-success/10 px-2 py-0.5 text-[10px] font-semibold text-success">
-                Protección activa
-              </span>
-            </div>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Controles criptográficos y de acceso aplicados en tiempo real a su cuenta ({rol}).
-            </p>
-          </div>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={cerrandoOtras}
-            onClick={cerrarOtrasSesiones}
-            className="text-xs"
-          >
-            <LogOut className="mr-1.5 h-3.5 w-3.5" />
-            {cerrandoOtras ? "Revocando…" : "Cerrar otros dispositivos"}
-          </Button>
-        </div>
-
-        <div className="grid gap-3 p-6 sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            {
-              titulo: "Verificación JWT + RLS",
-              valor: "Activa en servidor",
-              detalle: "Cada operación valida token activo, estado de cuenta y permisos.",
-            },
-            {
-              titulo: "Aislamiento de datos",
-              valor: "Multi-ecosistema",
-              detalle: "Visibilidad restringida por propietario (owner_id) en base de datos.",
-            },
-            {
-              titulo: "Protector de inactividad",
-              valor: idleMin > 0 ? `${idleMin} minutos` : "Manual",
-              detalle: "Cierre automático de sesión ante ausencia en el puesto de trabajo.",
-            },
-            {
-              titulo: "Integridad documental",
-              valor: "SHA-256 + PNG Magic",
-              detalle: "Actas firmadas con huella digital inalterable (Ley 527 de 1999).",
-            },
-          ].map((item) => (
-            <div
-              key={item.titulo}
-              className="rounded-xl border border-border/70 bg-background/50 p-3.5 transition-colors hover:border-primary/30"
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-muted-foreground">{item.titulo}</span>
-                <CheckCircle2 className="h-3.5 w-3.5 text-success" />
-              </div>
-              <div className="mt-1 font-display text-sm font-semibold text-foreground">
-                {item.valor}
-              </div>
-              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                {item.detalle}
-              </p>
-            </div>
-          ))}
-        </div>
-      </section>
-
       {/* Bloqueo automático por inactividad */}
       <section className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-2xs">
         <div className="border-b border-border/70 bg-muted/20 px-6 py-4">
@@ -1106,150 +926,6 @@ function SeguridadPanel({
         </div>
       </section>
 
-      {/* Cambio de contraseña para personal de soporte/admin */}
-      {isStaff && (
-        <section className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-2xs">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 bg-muted/20 px-6 py-4">
-            <div>
-              <div className="flex items-center gap-2">
-                <KeyRound className="h-4 w-4 text-primary" />
-                <h2 className="text-sm font-semibold text-foreground">
-                  Actualizar contraseña de acceso
-                </h2>
-              </div>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Exige mínimo 8 caracteres combinando letras y números o símbolos. El cambio queda
-                registrado en auditoría.
-              </p>
-            </div>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-background/60 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
-              <ShieldCheck className="h-3.5 w-3.5 text-primary" />
-              Protegido con confirmación de credenciales
-            </span>
-          </div>
-
-          <form onSubmit={solicitarGuardarPassword} className="grid gap-5 p-6 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Nueva contraseña</Label>
-              <div className="relative">
-                <Input
-                  type={mostrarPwd ? "text" : "password"}
-                  required
-                  minLength={8}
-                  maxLength={72}
-                  autoComplete="new-password"
-                  placeholder="Mínimo 8 caracteres"
-                  value={p1}
-                  onChange={(e) => setP1(e.target.value)}
-                  className="pr-9"
-                />
-                <button
-                  type="button"
-                  onClick={() => setMostrarPwd((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
-                  title={mostrarPwd ? "Ocultar" : "Mostrar"}
-                >
-                  {mostrarPwd ? (
-                    <EyeOff className="h-3.5 w-3.5" />
-                  ) : (
-                    <Eye className="h-3.5 w-3.5" />
-                  )}
-                </button>
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Confirmar nueva contraseña</Label>
-              <Input
-                type={mostrarPwd ? "text" : "password"}
-                required
-                minLength={8}
-                maxLength={72}
-                autoComplete="new-password"
-                placeholder="Repita la contraseña"
-                value={p2}
-                onChange={(e) => setP2(e.target.value)}
-              />
-            </div>
-
-            <div className="space-y-2.5 rounded-xl border border-border/70 bg-muted/15 p-3.5 sm:col-span-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-muted-foreground">
-                  Fortaleza de la contraseña
-                </span>
-                <span className={cn("font-semibold", evalPwd.nivel.cls)}>
-                  {evalPwd.nivel.texto}
-                </span>
-              </div>
-              <div className="grid grid-cols-4 gap-1.5">
-                {[1, 2, 3, 4].map((idx) => (
-                  <div
-                    key={idx}
-                    className={cn(
-                      "h-1.5 rounded-full transition-all",
-                      evalPwd.score >= idx ? evalPwd.nivel.bar : "bg-muted",
-                    )}
-                  />
-                ))}
-              </div>
-              <div className="grid gap-1.5 pt-1 sm:grid-cols-2">
-                {evalPwd.checks.map((c) => (
-                  <div key={c.label} className="flex items-center gap-1.5 text-[11px]">
-                    <CheckCircle2
-                      className={cn(
-                        "h-3.5 w-3.5 shrink-0",
-                        c.ok ? "text-success" : "text-muted-foreground/40",
-                      )}
-                    />
-                    <span className={c.ok ? "text-foreground" : "text-muted-foreground"}>
-                      {c.label}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 border-t border-border/60 pt-4 sm:col-span-2">
-              {p1 && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setP1("");
-                    setP2("");
-                  }}
-                >
-                  Limpiar
-                </Button>
-              )}
-              <Button type="submit" size="sm" disabled={p1.length < 8 || p1 !== p2}>
-                <Lock className="mr-1.5 h-3.5 w-3.5" />
-                Actualizar contraseña
-              </Button>
-            </div>
-          </form>
-
-          <DialogConfirmarCredenciales
-            open={confirmPwdOpen}
-            onClose={() => setConfirmPwdOpen(false)}
-            emailCuenta={email}
-            titulo="Confirmar cambio de contraseña"
-            descripcion="Por seguridad, ingrese su contraseña actual para autorizar el cambio de clave."
-            resumen={
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Fortaleza de la nueva clave:</span>
-                <span className={cn("font-semibold", evalPwd.nivel.cls)}>
-                  {evalPwd.nivel.texto}
-                </span>
-              </div>
-            }
-            textoConfirmar="Verificar y cambiar contraseña"
-            onConfirmar={confirmarGuardarPassword}
-          />
-        </section>
-      )}
-
       {/* Actividad reciente de seguridad de la cuenta */}
       {isStaff && (
         <section className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-2xs">
@@ -1261,8 +937,7 @@ function SeguridadPanel({
               </h2>
             </div>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Últimos eventos de autenticación, firmas y credenciales registrados en la bitácora
-              inmutable.
+              Últimos eventos de ingreso y firmas registrados en la bitácora inmutable.
             </p>
           </div>
 

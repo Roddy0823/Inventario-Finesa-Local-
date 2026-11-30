@@ -8,7 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useMe } from "@/lib/me";
 import { useCatalogos } from "@/lib/catalogos";
 import { TIPO_ACTA, errMsg, fmtFecha } from "@/lib/constantes";
-import { habilitarAccesoEmpleado, retirarEmpleado } from "@/lib/usuarios.functions";
+import { retirarEmpleado } from "@/lib/usuarios.functions";
 import { urlArchivo } from "@/lib/firmas.functions";
 import { descargarPdfActa } from "@/lib/descargarPdf";
 import { PageHeader, EstadoActa, EstadoEquipo } from "@/components/Estado";
@@ -29,12 +29,10 @@ import {
   FileSignature,
   History,
   IdCard,
-  KeyRound,
   Laptop,
   Mail,
   RotateCcw,
   Search,
-  ShieldCheck,
   UserCheck,
   UserMinus,
 } from "lucide-react";
@@ -93,7 +91,6 @@ function PerfilEmpleado() {
   const { data: me } = useMe();
   const cat = useCatalogos();
   const qc = useQueryClient();
-  const habilitar = useServerFn(habilitarAccesoEmpleado);
   const retirar = useServerFn(retirarEmpleado);
   const obtenerUrlPdf = useServerFn(urlArchivo);
 
@@ -275,29 +272,6 @@ function PerfilEmpleado() {
   const actasPagina = actasFiltradas.slice(pagActas.desde, pagActas.desde + pagActas.tamano);
   const movsPagina = movsFiltrados.slice(pagMovs.desde, pagMovs.desde + pagMovs.tamano);
 
-  async function onHabilitar() {
-    if (
-      e?.user_id &&
-      !confirm("Se generará un PIN nuevo y el anterior dejará de funcionar. ¿Continuar?")
-    )
-      return;
-    try {
-      const r = await habilitar({ data: { empleadoId: id } });
-      if ("error" in r) return toast.error(r.error);
-      const texto = `Portal Finesa — Cédula: ${r.cedula} · PIN: ${r.pin}`;
-      await copiarTexto(texto);
-      toast.success(`PIN de acceso generado: ${r.pin}`, {
-        description:
-          "Copiado al portapapeles. Entréguelo al colaborador: ingresa con su cédula y este PIN.",
-        duration: 30000,
-      });
-      qc.invalidateQueries({ queryKey: ["empleado", id] });
-      qc.invalidateQueries({ queryKey: ["empleados"] });
-    } catch (x) {
-      toast.error(errMsg(x));
-    }
-  }
-
   async function onRetirar() {
     if (asignados.length) {
       return toast.error(
@@ -378,12 +352,6 @@ function PerfilEmpleado() {
                 empresa_id: e.empresa_id ?? "",
               }}
             />
-            {e.activo && (
-              <Button size="sm" variant="outline" onClick={onHabilitar}>
-                <KeyRound className="mr-1.5 h-3.5 w-3.5" />
-                {e.user_id ? "Regenerar PIN" : "Habilitar portal"}
-              </Button>
-            )}
             {e.activo ? (
               <Button size="sm" variant="destructive" onClick={onRetirar}>
                 <UserMinus className="mr-1.5 h-3.5 w-3.5" />
@@ -400,7 +368,7 @@ function PerfilEmpleado() {
       </PageHeader>
 
       {/* Tarjetas de resumen del colaborador */}
-      <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
         <div className="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
             <span>Identificación y correo</span>
@@ -460,29 +428,6 @@ function PerfilEmpleado() {
             {enReparacion.length > 0
               ? `${enReparacion.length} equipo(s) adicional(es) en reparación`
               : "Sin equipos pendientes en taller"}
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>Portal del empleado</span>
-            <ShieldCheck className="h-4 w-4 text-primary" />
-          </div>
-          <div className="mt-2 flex items-center gap-2">
-            {e.user_id ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-success/30 bg-success/10 px-2.5 py-0.5 text-xs font-semibold text-success">
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                PIN Habilitado
-              </span>
-            ) : (
-              <span className="rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
-                Sin PIN configurado
-              </span>
-            )}
-          </div>
-          <div className="mt-1 text-xs text-muted-foreground">
-            {actas.length} {actas.length === 1 ? "acta registrada" : "actas registradas"} en su
-            historial
           </div>
         </div>
       </div>

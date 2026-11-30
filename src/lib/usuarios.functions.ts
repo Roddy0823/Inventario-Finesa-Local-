@@ -52,7 +52,13 @@ export const crearAuxiliar = createServerFn({ method: "POST" })
       .object({
         nombre: z.string().trim().min(2).max(120),
         email: z.string().trim().email().max(200),
-        password: z.string().min(8).max(72),
+        usuarioAD: z
+          .string()
+          .trim()
+          .min(1)
+          .max(64)
+          .regex(/^[a-zA-Z0-9._-]+$/)
+          .transform((v) => v.toLowerCase()),
         permisos: permisosSchema,
       })
       .parse(d),
@@ -63,12 +69,17 @@ export const crearAuxiliar = createServerFn({ method: "POST" })
       return {
         error: "El dominio empleados.finesa.local está reservado para accesos de empleados.",
       };
-    const pwdErr = validarPoliticaPassword(data.password);
-    if (pwdErr) return { error: pwdErr };
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const vinculo = await supabaseAdmin
+      .from("ad_identidades")
+      .select("user_id")
+      .eq("usuario_ad", data.usuarioAD)
+      .maybeSingle();
+    verificarOperacion(vinculo);
+    if (vinculo.data)
+      return { error: "Ese usuario corporativo ya tiene acceso registrado en el inventario." };
     const { data: u, error } = await supabaseAdmin.auth.admin.createUser({
       email: data.email.toLowerCase(),
-      password: data.password,
       email_confirm: true,
       user_metadata: { nombre: data.nombre },
     });
@@ -81,9 +92,13 @@ export const crearAuxiliar = createServerFn({ method: "POST" })
     const id = u.user.id;
     try {
       verificarOperacion(
-        await supabaseAdmin
-          .from("profiles")
-          .upsert({ id, email: data.email.toLowerCase(), nombre: data.nombre, activo: true }),
+        await supabaseAdmin.from("profiles").upsert({
+          id,
+          email: data.email.toLowerCase(),
+          nombre: data.nombre,
+          activo: true,
+          acceso_ad_obligatorio: true,
+        }),
       );
       verificarOperacion(
         await supabaseAdmin
@@ -97,13 +112,18 @@ export const crearAuxiliar = createServerFn({ method: "POST" })
           p_actor: context.userId,
         }),
       );
+      verificarOperacion(
+        await supabaseAdmin
+          .from("ad_identidades")
+          .insert({ usuario_ad: data.usuarioAD, user_id: id, activo: true }),
+      );
       await registrarAuditoria(
         supabaseAdmin,
         context.userId,
         "usuarios",
         "CREAR_AUXILIAR",
         id,
-        `Auxiliar ${data.email} creado con permisos: ${data.permisos.join(", ") || "ninguno"}`,
+        `Auxiliar AD ${data.usuarioAD} (${data.email}) creado con permisos: ${data.permisos.join(", ") || "ninguno"}`,
       );
     } catch (failure) {
       const rollback = await supabaseAdmin.auth.admin.deleteUser(id);
@@ -392,6 +412,16 @@ export const cambiarPasswordAuxiliar = createServerFn({ method: "POST" })
     ) {
       return { error: "Solo se puede cambiar la contraseña de auxiliares de su ecosistema." };
     }
+    const perfil = await supabaseAdmin
+      .from("profiles")
+      .select("acceso_ad_obligatorio")
+      .eq("id", data.userId)
+      .maybeSingle();
+    verificarOperacion(perfil);
+    if (!perfil.data || perfil.data.acceso_ad_obligatorio)
+      return {
+        error: "La contraseña corporativa se administra en Active Directory, no en el inventario.",
+      };
     const { error } = await supabaseAdmin.auth.admin.updateUserById(data.userId, {
       password: data.password,
     });

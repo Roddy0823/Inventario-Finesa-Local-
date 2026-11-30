@@ -130,6 +130,8 @@ Los intentos de firma emplean rutas únicas con identificadores de acta y reserv
 | `20261023000000_storage_buckets_actas_firmas.sql`       | Creación de buckets privados requeridos                                        |
 | `20261111174151_seguridad_integridad_transaccional.sql` | Identidad normalizada, cuentas activas, reservas y operaciones transaccionales |
 | `20261123011416_optimizar_consultas_rls.sql`            | Optimización de evaluaciones RLS y consultas agregadas                         |
+| `20261127133000_acceso_active_directory.sql`           | `ad_identidades`: vínculo único entre usuario AD y cuenta Auth existente, estado activo y RLS sin acceso del navegador |
+| `20261127190549_admin_solo_ad.sql`                     | Política de AD obligatorio para administrador, registro de sesiones validado contra Auth y controles en RLS/RPC/Storage |
 
 La migración de integridad comprueba previamente identificaciones ambiguas, cambios sin dirección, reservas duplicadas, fallas abiertas duplicadas y cantidades inválidas. Si falla, se debe corregir la información de forma explícita conservando la trazabilidad.
 

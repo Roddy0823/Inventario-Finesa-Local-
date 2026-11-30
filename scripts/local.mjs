@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { resolveLocalRuntime } from "./local-runtime.mjs";
 import { migrationChecksums } from "./migration-checksum.mjs";
 import { waitForLocalApi } from "./local-readiness.mjs";
+import { readAdConfig } from "./ad-config.mjs";
 import {
   LOCAL_PROJECT,
   resolveDockerExecutable,
@@ -83,6 +84,7 @@ function appEnv() {
     );
   return {
     ...process.env,
+    ...readAdConfig(runtime),
     LOCAL_ONLY: "true",
     VITE_LOCAL_ONLY: "true",
     PUBLIC_SIGNATURE_ORIGIN: lan.signatureOrigin || "",

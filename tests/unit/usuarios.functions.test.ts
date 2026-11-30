@@ -120,7 +120,7 @@ describe("usuarios.functions", () => {
     const datos = {
       nombre: "Luis Soporte",
       email: "Luis@Finesa.com.co",
-      password: "Soporte2026",
+      usuarioAD: " Luis.Soporte ",
       permisos: ["equipos_editar", "catalogos_editar"],
     };
 
@@ -137,14 +137,35 @@ describe("usuarios.functions", () => {
       await expect(call(usuarios.crearAuxiliar, datos, context)).resolves.toHaveProperty("error");
     });
 
-    it("aplica la política de contraseñas", async () => {
-      const r = await call(
-        usuarios.crearAuxiliar,
-        { ...datos, password: "soloLetras" },
-        adminCtx().context,
-      );
-      expect(r["error"]).toContain("letra y un número");
+    it("rechaza usuarios AD con dominio o correo", () => {
+      expect(() =>
+        call(
+          usuarios.crearAuxiliar,
+          { ...datos, usuarioAD: "luis@finesa.local" },
+          adminCtx().context,
+        ),
+      ).toThrow();
       expect(admin.client.auth.admin.createUser).not.toHaveBeenCalled();
+    });
+    it("rechaza vinculaciones duplicadas antes de crear una cuenta", async () => {
+      admin.setOnQuery((q) =>
+        q.table === "ad_identidades" ? { data: { user_id: AUX } } : undefined,
+      );
+      expect(await call(usuarios.crearAuxiliar, datos, adminCtx().context)).toHaveProperty("error");
+      expect(admin.client.auth.admin.createUser).not.toHaveBeenCalled();
+    });
+    it("revierte el alta si falla la vinculación AD, incluida una carrera por el mismo usuario", async () => {
+      admin.setOnQuery((q) =>
+        q.table === "ad_identidades" && q.op === "insert"
+          ? { error: { message: "duplicate" } }
+          : undefined,
+      );
+      await expect(call(usuarios.crearAuxiliar, datos, adminCtx().context)).rejects.toThrow(
+        "duplicate",
+      );
+      expect(admin.client.auth.admin.deleteUser).toHaveBeenCalledWith(
+        "11111111-1111-4111-8111-111111111111",
+      );
     });
 
     it("valida la entrada con zod (permisos desconocidos)", () => {
@@ -160,9 +181,16 @@ describe("usuarios.functions", () => {
 
       expect(admin.client.auth.admin.createUser).toHaveBeenCalledWith({
         email: "luis@finesa.com.co",
-        password: "Soporte2026",
         email_confirm: true,
         user_metadata: { nombre: "Luis Soporte" },
+      });
+      expect(admin.find("profiles", "upsert")[0]!.payload).toMatchObject({
+        acceso_ad_obligatorio: true,
+      });
+      expect(admin.find("ad_identidades", "insert")[0]!.payload).toEqual({
+        usuario_ad: "luis.soporte",
+        user_id: nuevoId,
+        activo: true,
       });
       expect(admin.find("user_roles", "insert")[0]!.payload).toEqual({
         user_id: nuevoId,
@@ -481,6 +509,23 @@ describe("usuarios.functions", () => {
 
   // ---------------------------------------------------------------------------
   describe("cambiarPasswordAuxiliar", () => {
+    it("no establece contraseñas locales para auxiliares AD", async () => {
+      admin.setOnQuery((q) =>
+        q.table === "user_roles"
+          ? { data: [{ role: "auxiliar", owner_id: ADMIN }] }
+          : q.table === "profiles"
+            ? { data: { acceso_ad_obligatorio: true } }
+            : undefined,
+      );
+      expect(
+        await call(
+          usuarios.cambiarPasswordAuxiliar,
+          { userId: AUX, password: "Nueva2026!" },
+          adminCtx().context,
+        ),
+      ).toHaveProperty("error");
+      expect(admin.client.auth.admin.updateUserById).not.toHaveBeenCalled();
+    });
     it("rechaza objetivos que también son admin", async () => {
       rolesObjetivo([
         { role: "auxiliar", owner_id: ADMIN },
@@ -498,7 +543,13 @@ describe("usuarios.functions", () => {
     });
 
     it("cambia la contraseña de un auxiliar propio y audita sin registrar la clave", async () => {
-      rolesObjetivo([{ role: "auxiliar", owner_id: ADMIN }]);
+      admin.setOnQuery((q) =>
+        q.table === "user_roles"
+          ? { data: [{ role: "auxiliar", owner_id: ADMIN }] }
+          : q.table === "profiles"
+            ? { data: { acceso_ad_obligatorio: false } }
+            : undefined,
+      );
       expect(
         await call(
           usuarios.cambiarPasswordAuxiliar,

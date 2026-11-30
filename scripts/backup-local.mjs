@@ -70,7 +70,13 @@ try {
   mkdirSync(destination, { recursive: true });
   const config = join(destination, "config");
   mkdirSync(config);
-  for (const name of ["supabase", "version.json", "lan.json", "administrador-local.json"]) {
+  for (const name of [
+    "supabase",
+    "version.json",
+    "lan.json",
+    "ad.env",
+    "administrador-local.json",
+  ]) {
     const source = join(runtime, name);
     if (!existsSync(source)) continue;
     cpSync(source, join(config, name), {

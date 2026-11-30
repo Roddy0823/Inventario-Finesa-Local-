@@ -43,7 +43,9 @@ function Recuperar() {
             Recuperar contraseña
           </h1>
           <p className="mt-1 text-xs text-muted-foreground">
-            Ingrese su correo corporativo para recibir un enlace de restablecimiento.
+            Ingrese su correo corporativo para recibir un enlace de restablecimiento. Para recuperar
+            su contraseña de AD, contacte a TI. Este formulario no modifica la contraseña
+            corporativa ni habilita el acceso del administrador sin AD.
           </p>
         </div>
         {enviado ? (

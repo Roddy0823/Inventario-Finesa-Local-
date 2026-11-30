@@ -22,12 +22,18 @@ create or replace function auth.uid() returns uuid language sql stable as $$
   select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
 $$;
 
+create table if not exists auth.sessions (
+  id uuid primary key,
+  user_id uuid not null references auth.users(id) on delete cascade
+);
+
 create or replace function auth.role() returns text language sql stable as $$
   select coalesce(nullif(current_setting('request.jwt.claim.role', true), ''), 'authenticated');
 $$;
 
 create or replace function auth.jwt() returns jsonb language sql stable as $$
   select jsonb_build_object(
+    'session_id', nullif(current_setting('request.jwt.claim.session_id', true), ''),
     'sub', current_setting('request.jwt.claim.sub', true),
     'role', coalesce(nullif(current_setting('request.jwt.claim.role', true), ''), 'authenticated')
   );

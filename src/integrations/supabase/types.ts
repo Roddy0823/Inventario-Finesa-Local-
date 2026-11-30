@@ -14,6 +14,18 @@ export type Database = {
   }
   public: {
     Tables: {
+      ad_sesiones: {
+        Row: { session_id: string; user_id: string; usuario_ad: string; created_at: string }
+        Insert: { session_id: string; user_id: string; usuario_ad: string; created_at?: string }
+        Update: { session_id?: string; user_id?: string; usuario_ad?: string; created_at?: string }
+        Relationships: []
+      }
+      ad_identidades: {
+        Row: { usuario_ad: string; user_id: string; activo: boolean; created_at: string }
+        Insert: { usuario_ad: string; user_id: string; activo?: boolean; created_at?: string }
+        Update: { usuario_ad?: string; user_id?: string; activo?: boolean; created_at?: string }
+        Relationships: []
+      }
       acta_items: {
         Row: {
           accesorios: string | null
@@ -771,6 +783,7 @@ export type Database = {
       }
       profiles: {
         Row: {
+          acceso_ad_obligatorio: boolean
           activo: boolean
           created_at: string
           email: string
@@ -780,6 +793,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          acceso_ad_obligatorio?: boolean
           activo?: boolean
           created_at?: string
           email?: string
@@ -789,6 +803,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          acceso_ad_obligatorio?: boolean
           activo?: boolean
           created_at?: string
           email?: string
@@ -1106,6 +1121,9 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      ad_admin_obligatorio: { Args: Record<PropertyKey, never>; Returns: boolean }
+      sesion_ad_autorizada: { Args: Record<PropertyKey, never>; Returns: boolean }
+      registrar_sesion_ad: { Args: { p_session_id: string; p_user_id: string; p_usuario_ad: string }; Returns: boolean }
       usuario_habilitado: {
         Args: { p_user: string }
         Returns: boolean

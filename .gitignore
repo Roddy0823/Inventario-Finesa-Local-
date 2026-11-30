@@ -30,6 +30,7 @@ dist-ssr
 /FinesaInventario/
 administrador-local.json
 lan.json
+ad.env
 *.pem
 *.key
 *.p12

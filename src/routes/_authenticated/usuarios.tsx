@@ -87,6 +87,7 @@ type Fila = {
   nombre: string;
   email: string;
   activo: boolean;
+  acceso_ad_obligatorio: boolean;
   firma_path: string | null;
   created_at: string;
   roles: string[];
@@ -246,6 +247,7 @@ function Usuarios() {
             nombre: x.nombre,
             email: x.email,
             activo: x.activo,
+            acceso_ad_obligatorio: x.acceso_ad_obligatorio,
             firma_path: x.firma_path,
             created_at: x.created_at,
             roles: (r.data ?? []).filter((y) => y.user_id === x.id).map((y) => y.role),
@@ -940,7 +942,13 @@ function FilaUsuario({
           {!admin && !esYo && (
             <>
               <EditarPermisos u={u} />
-              <CambiarPassword u={u} />
+              {u.acceso_ad_obligatorio ? (
+                <span className="text-xs text-muted-foreground">
+                  Ingreso con cuenta corporativa AD
+                </span>
+              ) : (
+                <CambiarPassword u={u} />
+              )}
               <Button
                 size="sm"
                 variant="outline"
@@ -1172,27 +1180,9 @@ function NuevoAuxiliar() {
   const qc = useQueryClient();
   const fn = useServerFn(crearAuxiliar);
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ nombre: "", email: "", password: "" });
-  const [mostrarPwd, setMostrarPwd] = useState(false);
+  const [f, setF] = useState({ nombre: "", email: "", usuarioAD: "" });
   const [sel, setSel] = useState<Permiso[]>(PLANTILLAS_PERMISOS[0]!.permisos);
   const [loading, setLoading] = useState(false);
-
-  const evalPwd = evaluarFortaleza(f.password);
-
-  function autogenerar() {
-    const pwd = generarPasswordSegura();
-    setF((prev) => ({ ...prev, password: pwd }));
-    setMostrarPwd(true);
-    toast.success("Contraseña segura generada");
-  }
-
-  async function copiarCredenciales() {
-    if (!f.email || !f.password) return;
-    const texto = `Acceso Finesa TI\nCorreo: ${f.email.trim()}\nContraseña temporal: ${f.password}`;
-    if (await copiarTexto(texto)) {
-      toast.success("Credenciales copiadas al portapapeles");
-    }
-  }
 
   async function crear(e: React.FormEvent) {
     e.preventDefault();
@@ -1203,10 +1193,11 @@ function NuevoAuxiliar() {
         toast.error(r.error);
         return;
       }
-      await copiarCredenciales();
-      toast.success("Auxiliar creado y credenciales copiadas al portapapeles.");
+      toast.success(
+        "Auxiliar autorizado. Puede ingresar con su usuario y contraseña corporativos.",
+      );
       setOpen(false);
-      setF({ nombre: "", email: "", password: "" });
+      setF({ nombre: "", email: "", usuarioAD: "" });
       qc.invalidateQueries({ queryKey: ["usuarios"] });
     } catch (e) {
       toast.error(errMsg(e));
@@ -1227,8 +1218,8 @@ function NuevoAuxiliar() {
         <DialogHeader>
           <DialogTitle>Registrar nuevo auxiliar de soporte</DialogTitle>
           <p className="text-xs text-muted-foreground">
-            Cree una cuenta operativa dentro de su ecosistema y asigne su perfil de permisos
-            iniciales.
+            Autorice un usuario existente de Active Directory y seleccione lo que puede hacer en el
+            inventario.
           </p>
         </DialogHeader>
         <form onSubmit={crear} className="space-y-4">
@@ -1255,60 +1246,25 @@ function NuevoAuxiliar() {
           </div>
 
           <div className="space-y-2 rounded-xl border border-border/80 bg-muted/15 p-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Label className="text-xs font-semibold">
-                Contraseña temporal (mín. 8, letras + números/símbolos)
-              </Label>
-              <div className="flex items-center gap-1.5">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-7 text-xs"
-                  onClick={autogenerar}
-                >
-                  <Wand2 className="mr-1 h-3 w-3 text-primary" />
-                  Generar clave segura
-                </Button>
-                {f.email && f.password && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 text-xs"
-                    onClick={copiarCredenciales}
-                  >
-                    <Copy className="mr-1 h-3 w-3" />
-                    Copiar credenciales
-                  </Button>
-                )}
-              </div>
-            </div>
-            <div className="relative">
-              <Input
-                type={mostrarPwd ? "text" : "password"}
-                required
-                minLength={8}
-                maxLength={72}
-                placeholder="Ingrese o genere una contraseña segura"
-                value={f.password}
-                onChange={(e) => setF({ ...f, password: e.target.value })}
-                className="pr-9 font-mono text-xs"
-              />
-              <button
-                type="button"
-                onClick={() => setMostrarPwd((v) => !v)}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
-              >
-                {mostrarPwd ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-              </button>
-            </div>
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="text-muted-foreground">Fortaleza de la clave:</span>
-              <span className={cn("font-semibold", evalPwd.etiqueta.cls)}>
-                {evalPwd.etiqueta.texto}
-              </span>
-            </div>
+            <Label htmlFor="nuevo-usuario-ad" className="text-xs font-semibold">
+              Usuario corporativo AD *
+            </Label>
+            <Input
+              id="nuevo-usuario-ad"
+              required
+              maxLength={64}
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              placeholder="Ej. cmendoza"
+              value={f.usuarioAD}
+              onChange={(e) => setF({ ...f, usuarioAD: e.target.value })}
+            />
+            <p className="text-xs text-muted-foreground">
+              Escriba el usuario de red, sin dominio ni correo. AD validará su identidad al iniciar
+              sesión. El auxiliar usará su contraseña corporativa; aquí no se crea ni se solicita
+              una contraseña.
+            </p>
           </div>
 
           <div>
@@ -1321,7 +1277,7 @@ function NuevoAuxiliar() {
               Cancelar
             </Button>
             <Button type="submit" disabled={loading}>
-              {loading ? "Creando cuenta…" : "Crear auxiliar y copiar clave"}
+              {loading ? "Creando cuenta…" : "Crear auxiliar"}
             </Button>
           </DialogFooter>
         </form>

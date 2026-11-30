@@ -4,9 +4,13 @@
 
 ## 1. Ingreso y preparación
 
-Con la instalación encendida, abrir `http://localhost:8080` en el equipo servidor. La mesa de servicios ingresa con correo y contraseña; el empleado utiliza la opción de portal con cédula y PIN de cuatro dígitos cuando esté habilitada.
+Con la instalación encendida, abrir `http://localhost:8080` en el equipo servidor. La pantalla de ingreso muestra únicamente **Cuenta corporativa AD**. Cada persona necesita una cuenta existente y autorizada en el inventario, vinculada por TI con su usuario de red.
 
-Si la cuenta está inactiva o carece de rol, la aplicación no habilita los módulos. Cinco intentos de PIN fallidos producen un bloqueo de 15 minutos. Para recuperar acceso de empleado, solicitar a la mesa de servicios que revise su estado y regenere el PIN cuando corresponda. La recuperación por correo pertenece al acceso del personal; en la instalación local los correos quedan en el buzón de pruebas y no se envían al correo corporativo.
+Ingresar con el usuario de red (sin `FINESA\` ni `@dominio`) y la contraseña corporativa. Se conservan los permisos de la cuenta vinculada. El mensaje de acceso corporativo no disponible indica que falta la configuración del servicio. AD requiere HTTPS o abrir la aplicación en localhost en el equipo servidor; el formulario no transmite contraseñas corporativas desde una dirección LAN por HTTP.
+
+La política **administrador exclusivamente por AD** bloquea el acceso administrativo mediante contraseña local. En **Usuarios y permisos → Nuevo auxiliar**, registre nombre, correo corporativo y usuario de red, y seleccione sus permisos. El alta vincula automáticamente ese usuario AD y exige una sesión corporativa; no crea ni copia una contraseña local. El microservicio verifica la identidad y la contraseña al ingresar, no durante el alta: debe indicar un usuario ya existente en AD. Para cambiar lo que puede hacer, edite sus permisos; para retirar su acceso, suspenda la cuenta. Las cuentas antiguas sin vínculo y los empleados requieren revisión de TI.
+
+Si la cuenta está inactiva o carece de rol, la aplicación no habilita los módulos. Para recuperar el acceso corporativo, solicitar a TI que revise el usuario AD y su vinculación con el inventario. El PIN y la recuperación por correo locales no cambian la contraseña corporativa.
 
 En **Ajustes**, revisar nombre, apariencia y cierre por inactividad. El valor inicial de inactividad es 30 minutos; la configuración se guarda en el navegador. El personal puede registrar su firma técnica para las actas. Las opciones disponibles dependen del rol.
 

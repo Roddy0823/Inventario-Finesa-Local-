@@ -15,6 +15,8 @@ Documentación funcional y técnica del código local revisado el **24 de noviem
 
 ## Alcance
 
+La mejora del 27 de noviembre de 2026 añade autenticación corporativa AD opcional para cuentas ya autorizadas. Su configuración y vinculación se describen en [Acceso con Active Directory](instalacion-y-operacion.md#9-acceso-con-active-directory); no queda activada por instalar la migración.
+
 Finesa administra equipos tecnológicos, sus responsables, movimientos mediante actas, firmas, proveedores, pedidos, fallas y certificaciones. La implementación utiliza React y TanStack Start con Supabase para autenticación, PostgreSQL y almacenamiento privado.
 
 La instalación descrita es la modalidad local Windows con Docker. El acceso remoto configurado para la prueba interna permite firmar por enlace; no equivale a un despliegue completo de todos los módulos en la red. La administración utiliza el navegador del equipo servidor.

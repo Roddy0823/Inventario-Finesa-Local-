@@ -30,6 +30,12 @@ export const meQuery = queryOptions({
     }
     const user = data.user;
     if (!user) return null;
+    const adAccess = await supabase.rpc("sesion_ad_autorizada");
+    if (adAccess.error) throw adAccess.error;
+    if (adAccess.data !== true) {
+      await supabase.auth.signOut({ scope: "local" });
+      return null;
+    }
     const id = user.id;
     const [p, r, pe] = await Promise.all([
       supabase.from("profiles").select("activo, nombre").eq("id", id).maybeSingle(),

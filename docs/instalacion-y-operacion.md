@@ -189,3 +189,77 @@ Probar desde otro equipo autorizado que el enlace permite revisar y firmar, y de
 Para soporte, registrar fecha/hora, módulo, acción, mensaje exacto y resultado de `--check`/`status`. No adjuntar tokens de firma, PIN, claves ni archivos personales completos.
 
 **Fuentes:** [scripts locales](../scripts/local.mjs), [iniciador](../scripts/start-local.mjs), [respaldo](../scripts/backup-local.mjs), [resolvedor](../scripts/local-runtime.mjs), [despliegue](../deploy/local.override.yml) y [control de red](../src/lib/network-access.server.ts).
+
+## 9. Acceso con Active Directory
+
+Implementado el 27 de noviembre de 2026 para **usuarios ya autorizados en el inventario**. El contrato se revisó en [API-AD-Finesa](https://github.com/Roddy0823/API-AD-Finesa/tree/02815400c7fb54c6b4a55e9857a02f598ac39d78): `POST /userinfo`, campos `usuario` y `password` cifrados, respuesta con `statusProcess: "success"` y el mismo `usuario`. El microservicio valida AD; Supabase continúa administrando la sesión y los permisos del inventario.
+
+### Configuración privada
+
+La prueba TCP a `SVR-AD01.Finesa.local:636` confirma conectividad LDAPS desde el equipo que la ejecuta. **No determina la URL HTTP/HTTPS del microservicio**, su funcionamiento desde otro host ni sus claves. Obtener de TI la URL completa terminada en `/userinfo` y los valores actuales de `finesa.encrypt.cipher-decrypt`, `finesa.encrypt.key-decrypt` y `finesa.encrypt.vector-ini` del servicio. No pegarlos en conversaciones ni en Git.
+
+En la carpeta de configuración mostrada por `iniciar-finesa.cmd`, crear `ad.env` (junto a `lan.json`, fuera del repositorio):
+
+```dotenv
+AD_ENABLED="false"
+AD_API_URL=""
+AD_CIPHER=""
+AD_AES_KEY=""
+AD_AES_IV=""
+```
+
+Completar los valores en ese archivo privado. `AD_API_URL` requiere HTTPS; HTTP solo se admite para un microservicio en loopback. El adaptador actual soporta `AES/CBC/PKCS5Padding`; confirmarlo con TI antes de configurarlo. La clave y el IV son texto UTF-8 tal como los utiliza Java, no valores hex/Base64 que deban decodificarse. La clave debe ocupar 16, 24 o 32 bytes y el IV exactamente 16 bytes. Si el servicio usa otro algoritmo, adaptar y probar el contrato antes de activar AD. Las credenciales se cifran con las sustituciones Base64 del servicio (`+` → `|`, `/` → `_`, `=` → `-`). La contraseña no se recorta.
+
+Para certificados emitidos por una CA corporativa, configurar `NODE_EXTRA_CA_CERTS` en el entorno del proceso Node con el archivo PEM de confianza antes de iniciarlo. No desactivar la validación TLS. `ad.env` solo admite las variables AD documentadas; no permite sobrescribir claves Supabase ni opciones de Node. El respaldo completo incluye `ad.env`, que debe tratarse como secreto.
+
+Se autorizó expresamente HTTP para las instancias corporativas `http://10.240.42.243:8127/userinfo` y `http://10.238.56.132:8129/userinfo`: configurar `AD_ALLOW_HTTP_FINESA="true"` en el archivo privado permite únicamente esos orígenes, conservando el cifrado AES de ambos campos y el rechazo de redirecciones. La excepción no permite otras IP, puertos ni dominios y no cambia el requisito HTTPS/localhost del formulario del navegador. El tráfico y la autenticidad de la respuesta dependen de la red corporativa; migrar a HTTPS cuando esté disponible y desactivar esta excepción. El algoritmo confirmado es `AES/CBC/PKCS5Padding`, con clave de 32 bytes e IV de 16 bytes; los valores reales permanecen fuera del repositorio.
+
+### Vincular una cuenta existente
+
+Aplicar `node scripts/local.mjs migrate`. Desde una sesión SQL de TI, identificar el UUID de una cuenta ya autorizada (comprobar perfil activo, rol, permisos y correo confirmado de Auth). Vincular el `sAMAccountName` exacto, en minúsculas y sin dominio:
+
+```sql
+-- Reemplazar ambos marcadores tras verificar la identidad de la persona.
+insert into public.ad_identidades (usuario_ad, user_id)
+values ('usuario.de.red', 'UUID-DE-LA-CUENTA-EXISTENTE'::uuid);
+
+-- Impedir nuevos ingresos por AD para esa vinculación:
+update public.ad_identidades set activo = false
+where usuario_ad = 'usuario.de.red';
+```
+
+No deducir el vínculo automáticamente del nombre o correo de AD. Una cuenta solo tiene una vinculación; una identidad AD solo corresponde a una cuenta del inventario. Este paso no crea usuarios ni asigna roles. Las cuentas sin rol, suspendidas o de empleados con el portal deshabilitado no pueden ingresar. Rehabilitar una vinculación existente requiere revisar la identidad antes de cambiar `activo` a `true`.
+
+### Activación y prueba
+
+Una vez configurado el servicio y las vinculaciones, cambiar `AD_ENABLED="true"`. Compilar esta versión con `node scripts/local.mjs build` y reiniciar la aplicación. Cambios posteriores de `ad.env` requieren reiniciar el servidor, sin recompilar. Mantener el archivo privado también en el equipo donde se ejecuta el servidor.
+
+Probar **Cuenta corporativa AD** con una cuenta vinculada y confirmar que mantiene exactamente sus módulos y permisos. Probar los rechazos mediante pruebas automatizadas; evitar intentos de contraseña incorrecta contra AD que puedan bloquear cuentas corporativas. Si falta configuración o el algoritmo es incompatible, la interfaz muestra acceso corporativo no disponible. La pantalla ya no ofrece acceso local como alternativa. El alta de auxiliares vincula automáticamente el usuario AD indicado por el administrador, sin contraseña local. Aplicar `20261130160000_auxiliares_ad.sql` antes de desplegar esta versión. El servicio no ofrece búsqueda de directorio sin contraseña: la identidad se comprueba en el primer ingreso. Las cuentas antiguas sin vínculo y los empleados requieren vinculación por TI.
+
+El formulario exige HTTPS o localhost; el servidor también rechaza credenciales por HTTP desde la LAN. Solo admite `X-Forwarded-Proto: https` de un proxy conectado por loopback con origen HTTPS. Si se incorpora ese proxy, debe terminar TLS y reemplazar las cabeceras reenviadas; revisar además el control de red y las URLs Supabase, porque la instalación actual solo publica la firma remota y no toda la administración. La URL HTTPS del microservicio y la URL HTTPS de la aplicación son configuraciones diferentes.
+
+AD se verifica durante el ingreso; después la sesión se renueva con Supabase. No se guardan contraseñas AD, no se envían correos de acceso y no se importan los atributos `rol`/`grupo` como permisos. La integración no incluye inicio automático de Windows ni MFA.
+
+### Hacer obligatorio AD para el administrador
+
+El requisito elegido es **administrador exclusivamente por AD**. La migración `20261127190549_admin_solo_ad.sql` instala el control con activación separada para evitar bloquear la operación antes de configurar el servicio. No basta con `AD_ENABLED=true`: esa variable habilita el proveedor; `ad_politica.admin_obligatorio` exige una sesión validada por AD al administrador.
+
+Después de un ingreso AD real satisfactorio del administrador y sin cerrar esa sesión, ejecutar desde SQL de TI:
+
+```sql
+update public.ad_politica set admin_obligatorio = true
+where id and exists (
+  select 1 from public.ad_sesiones s
+  join auth.sessions a on a.id = s.session_id and a.user_id = s.user_id
+  join public.ad_identidades i on i.usuario_ad = s.usuario_ad and i.user_id = s.user_id and i.activo
+  join public.user_roles r on r.user_id = s.user_id and r.role = 'admin'
+  where s.created_at > now() - interval '10 minutes'
+)
+returning admin_obligatorio;
+```
+
+Debe devolver una fila con `true`; cero filas significa que falta una sesión AD reciente del administrador. Verificar entonces que esa sesión puede consultar el inventario y que una sesión separada por contraseña local queda rechazada. Las sesiones locales anteriores también quedan sin acceso a los datos; los helpers de autorización protegen las funciones de servidor y las RPC. Las credenciales locales podrían seguir produciendo un token en Supabase Auth, pero ese token no habilita el inventario ni Storage como administrador. Los enlaces de recuperación tampoco generan la prueba AD necesaria. La política no afecta los métodos existentes de auxiliares y empleados.
+
+Con la política activa, desactivar `ad_identidades.activo` bloquea tanto nuevos ingresos como el acceso de las sesiones AD del administrador. Desactivar únicamente `AD_ENABLED` impide nuevos ingresos AD, pero las sesiones ya autorizadas mantienen el ciclo normal de Supabase. La contraseña corporativa se administra en AD, no desde la recuperación local. Los comandos históricos `local.mjs admin`/`verify` usan contraseña local; su lectura autenticada no sirve como prueba de acceso administrativo tras exigir AD.
+
+Si se necesita revertir la activación por una incidencia, solo TI mediante SQL puede ejecutar `update public.ad_politica set admin_obligatorio=false where id;`. Esta operación vuelve a permitir el método local y debe tratarse como un cambio explícito de la política de acceso; la aplicación nunca lo hace automáticamente ante un error del proveedor.

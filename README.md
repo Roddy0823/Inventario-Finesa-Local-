@@ -12,6 +12,7 @@ Consulte el [índice de documentación](docs/README.md), revisado contra el cód
 - [Arquitectura](docs/arquitectura.md).
 - [Modelo de datos](docs/modelo-de-datos.md).
 - [Mantenimiento y validación](docs/mantenimiento-y-validacion.md).
+- [Activación del acceso con Active Directory](docs/instalacion-y-operacion.md#9-acceso-con-active-directory).
 
 ---
 
@@ -266,7 +267,7 @@ restricciones de red.
 
 ### Auth y rutas protegidas
 
-El personal ingresa con correo y contraseña de Supabase Auth; los empleados usan `ingresoEmpleado` con cédula y PIN. No hay registro público de administradores: su asignación se realiza exclusivamente por SQL.
+La pantalla de ingreso muestra solo **Cuenta corporativa AD** y requiere una vinculación explícita con una cuenta autorizada. Los nuevos auxiliares se autorizan con usuario AD y permisos desde Usuarios, sin contraseña local; la base de datos exige una sesión corporativa para esas cuentas. Los métodos internos anteriores permanecen para cuentas antiguas no migradas y empleados, sin formularios en la pantalla principal. No hay registro público de administradores: su asignación se realiza exclusivamente por SQL.
 
 Las rutas bajo `_authenticated` validan la identidad con `getUser()` y consultan el perfil, roles y permisos. Esa verificación se reutiliza durante 30 segundos para evitar peticiones duplicadas al navegar; la sesión local solo se consulta para detectar cambios de cuenta. `src/lib/route-access.ts` define el acceso por URL: los empleados usan `/mi-portal` y `/ajustes`, y el personal accede a los módulos según sus permisos. Las cuentas inactivas o sin rol ven la pantalla de cuenta sin acceso. Al cerrar sesión o cambiar de usuario se limpia la caché de consultas. Las RLS y las funciones de servidor verifican cada operación, independientemente de esa caché.
 

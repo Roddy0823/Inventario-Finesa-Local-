@@ -42,7 +42,6 @@ import {
   Plus,
   RotateCcw,
   Search,
-  ShieldCheck,
   UserCheck,
   UserMinus,
   Users,
@@ -55,7 +54,7 @@ export const Route = createFileRoute("/_authenticated/empleados/")({
       { title: "Empleados — Finesa" },
       {
         name: "description",
-        content: "Directorio de colaboradores, estado de paz y salvo y acceso al portal.",
+        content: "Directorio de colaboradores y estado de paz y salvo.",
       },
     ],
   }),
@@ -91,48 +90,29 @@ function Empleados() {
   const [sede, setSede] = useState("");
   const [area, setArea] = useState("");
   const [empresa, setEmpresa] = useState("");
-  const [portal, setPortal] = useState<"" | "con_pin" | "sin_pin">("");
 
-  const pag = usePaginacion({ texto, estado, sede, area, empresa, portal }, 25);
+  const pag = usePaginacion({ texto, estado, sede, area, empresa }, 25);
 
   const resumenQ = useQuery({
     queryKey: ["empleados", "resumen_kpis"],
     queryFn: async () => {
-      const [tot, act, pin] = await Promise.all([
+      const [tot, act] = await Promise.all([
         supabase.from("empleados").select("id", { count: "exact", head: true }),
         supabase.from("empleados").select("id", { count: "exact", head: true }).eq("activo", true),
-        supabase
-          .from("empleados")
-          .select("id", { count: "exact", head: true })
-          .eq("activo", true)
-          .not("user_id", "is", null),
       ]);
-      for (const result of [tot, act, pin]) if (result.error) throw result.error;
+      for (const result of [tot, act]) if (result.error) throw result.error;
       const total = tot.count ?? 0;
       const activos = act.count ?? 0;
-      const conPortal = pin.count ?? 0;
       return {
         total,
         activos,
         inactivos: Math.max(0, total - activos),
-        conPortal,
       };
     },
   });
 
   const q = useQuery({
-    queryKey: [
-      "empleados",
-      "pagina",
-      texto,
-      estado,
-      sede,
-      area,
-      empresa,
-      portal,
-      pag.desde,
-      pag.tamano,
-    ],
+    queryKey: ["empleados", "pagina", texto, estado, sede, area, empresa, pag.desde, pag.tamano],
     placeholderData: keepPreviousData,
     queryFn: async ({ signal }) => {
       let s = supabase.from("empleados").select("*", { count: "exact" });
@@ -140,8 +120,6 @@ function Empleados() {
       if (sede) s = s.eq("sede_id", sede);
       if (area) s = s.eq("area_id", area);
       if (empresa) s = s.eq("empresa_id", empresa);
-      if (portal === "con_pin") s = s.not("user_id", "is", null);
-      if (portal === "sin_pin") s = s.is("user_id", null);
       if (texto) {
         s = s.or(
           `nombre.ilike.%${texto}%,identificacion.ilike.%${texto}%,email.ilike.%${texto}%,cargo.ilike.%${texto}%`,
@@ -178,10 +156,8 @@ function Empleados() {
   const lista = q.data?.filas ?? [];
   const total = q.data?.total ?? 0;
   const conteoEquipos = q.data?.conteoEquipos ?? {};
-  const kpis = resumenQ.data ?? { total: 0, activos: 0, inactivos: 0, conPortal: 0 };
-  const hayFiltros = Boolean(
-    t || texto || sede || area || empresa || portal || estado !== "activos",
-  );
+  const kpis = resumenQ.data ?? { total: 0, activos: 0, inactivos: 0 };
+  const hayFiltros = Boolean(t || texto || sede || area || empresa || estado !== "activos");
 
   async function exportarDirectorio() {
     try {
@@ -191,8 +167,6 @@ function Empleados() {
         if (sede) s = s.eq("sede_id", sede);
         if (area) s = s.eq("area_id", area);
         if (empresa) s = s.eq("empresa_id", empresa);
-        if (portal === "con_pin") s = s.not("user_id", "is", null);
-        if (portal === "sin_pin") s = s.is("user_id", null);
         if (texto) {
           s = s.or(
             `nombre.ilike.%${texto}%,identificacion.ilike.%${texto}%,email.ilike.%${texto}%,cargo.ilike.%${texto}%`,
@@ -212,7 +186,6 @@ function Empleados() {
           Sede: cat.nombre(e.sede_id),
           Empresa: cat.nombre(e.empresa_id),
           Estado: e.activo ? "Activo" : "Inactivo",
-          Portal_PIN: e.user_id ? "Habilitado" : "Sin configurar",
         })),
       );
     } catch (error) {
@@ -229,7 +202,7 @@ function Empleados() {
       <AvisoActualizacion consultas={[q, resumenQ]} />
       <PageHeader
         title="Empleados"
-        desc="Directorio corporativo de colaboradores, control de equipos a cargo, estado de paz y salvo y acceso al portal."
+        desc="Directorio corporativo de colaboradores, control de equipos a cargo y estado de paz y salvo."
       >
         <Button variant="outline" size="sm" onClick={exportarDirectorio}>
           <Download className="mr-1.5 h-3.5 w-3.5" />
@@ -239,7 +212,7 @@ function Empleados() {
       </PageHeader>
 
       {/* KPIs ejecutivos */}
-      <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
         <button
           type="button"
           onClick={() => setEstado("activos")}
@@ -261,41 +234,6 @@ function Empleados() {
           </div>
           <p className="mt-1 text-[11px] text-muted-foreground">
             En nómina activa para asignación de equipos.
-          </p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setEstado("activos");
-            setPortal(portal === "con_pin" ? "" : "con_pin");
-          }}
-          className={cn(
-            "rounded-2xl border bg-card p-4 text-left shadow-2xs transition-all",
-            portal === "con_pin"
-              ? "border-primary/40 ring-1 ring-primary/20"
-              : "border-border/80 hover:border-border",
-          )}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-muted-foreground">
-              Acceso al Portal (PIN)
-            </span>
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-primary/25 bg-primary/10 text-primary">
-              <ShieldCheck className="h-4 w-4" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="font-display text-2xl font-bold tracking-tight text-foreground">
-              {kpis.conPortal.toLocaleString("es-CO")}
-            </span>
-            <span className="text-xs text-muted-foreground">
-              {kpis.activos > 0 ? `${Math.round((kpis.conPortal / kpis.activos) * 100)}%` : "0%"}{" "}
-              habilitados
-            </span>
-          </div>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            Autoconsulta de actas, certificaciones y fallas.
           </p>
         </button>
 
@@ -327,7 +265,6 @@ function Empleados() {
           type="button"
           onClick={() => {
             setEstado("todos");
-            setPortal("");
           }}
           className={cn(
             "rounded-2xl border bg-card p-4 text-left shadow-2xs transition-all",
@@ -441,17 +378,6 @@ function Empleados() {
             ))}
           </select>
 
-          <select
-            className={selCls}
-            value={portal}
-            onChange={(e) => setPortal(e.target.value as "" | "con_pin" | "sin_pin")}
-            aria-label="Portal de empleados"
-          >
-            <option value="">Portal: Todos</option>
-            <option value="con_pin">Con PIN habilitado</option>
-            <option value="sin_pin">Sin PIN configurado</option>
-          </select>
-
           {hayFiltros && (
             <Button
               size="sm"
@@ -463,7 +389,6 @@ function Empleados() {
                 setSede("");
                 setArea("");
                 setEmpresa("");
-                setPortal("");
                 setEstado("activos");
               }}
             >
@@ -489,12 +414,11 @@ function Empleados() {
               <th className="px-4 py-3">Cargo y Área</th>
               <th className="px-4 py-3">Sede / Empresa</th>
               <th className="px-4 py-3">Equipos a cargo</th>
-              <th className="px-4 py-3">Portal</th>
               <th className="w-8 px-2 py-3"></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border/60">
-            {q.isLoading && <FilasSkeleton columnas={7} />}
+            {q.isLoading && <FilasSkeleton columnas={6} />}
             {lista.map((e) => {
               const eqCount = conteoEquipos[e.id] ?? 0;
               return (
@@ -603,17 +527,6 @@ function Empleados() {
                     )}
                   </td>
 
-                  <td className="px-4 py-3 text-xs">
-                    {e.user_id ? (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-success/25 bg-success/10 px-2.5 py-0.5 text-[11px] font-medium text-success">
-                        <ShieldCheck className="h-3 w-3" />
-                        PIN activo
-                      </span>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">Sin PIN</span>
-                    )}
-                  </td>
-
                   <td className="px-2 py-3 text-right">
                     <ChevronRight className="h-4 w-4 text-muted-foreground/40 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
                   </td>
@@ -622,7 +535,7 @@ function Empleados() {
             })}
             {!q.isLoading && !lista.length && (
               <tr>
-                <td colSpan={7} className="px-4 py-12 text-center text-sm text-muted-foreground">
+                <td colSpan={6} className="px-4 py-12 text-center text-sm text-muted-foreground">
                   No hay empleados que coincidan con los filtros seleccionados.
                 </td>
               </tr>
